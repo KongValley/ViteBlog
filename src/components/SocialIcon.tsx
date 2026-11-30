@@ -12,7 +12,7 @@ import { site } from '../data/site';
 
 const IS_PIXEL_THEME = site.theme === 'pixel';
 
-const ICON_SIZE = 15;
+const ICON_SIZE = 16;
 
 type PixelSprite = string[];
 
@@ -56,23 +56,23 @@ const GLOBE_SPRITE: PixelSprite = [
   '.....kkkk.......',
 ];
 
-// Bilibili 小电视:同一份官方路径光栅化成 16×16(线框偏细,耳朵为 1px 斜线)
+// Bilibili 小电视:16×16 宽屏圆角小电视(45° 外撇长天线 + 匀称边框 + 竖条双眼)
 const BILIBILI_SPRITE: PixelSprite = [
   '................',
-  '....k......k....',
+  '..kk........kk..',
+  '...kk......kk...',
   '....kk....kk....',
-  '...kkkkkkkkkk...',
   '.kkkkkkkkkkkkkk.',
-  '.kk..........kk.',
-  '.k............k.',
+  'kkkkkkkkkkkkkkkk',
   'kk............kk',
-  'kk...k....k...kk',
-  'kk...k....k...kk',
+  'kk..kk....kk..kk',
+  'kk..kk....kk..kk',
+  'kk..kk....kk..kk',
   'kk............kk',
-  '.k............k.',
-  '.kk..........kk.',
+  'kk............kk',
+  'kkkkkkkkkkkkkkkk',
   '.kkkkkkkkkkkkkk.',
-  '...kkkkkkkkkk...',
+  '................',
   '................',
 ];
 
@@ -82,13 +82,15 @@ const SPRITES = {
   globe: GLOBE_SPRITE,
 } as const;
 
-// 像素精灵 → <rect> 行程(横向上相邻同色像素合并,减少节点数)
+// 像素精灵 → <rect> 行程(横向上相邻同色像素合并,减少节点数;viewBox 按精灵尺寸生成以免裁边)
 function PixelSpriteSvg({ sprite }: { sprite: PixelSprite }) {
+  const gridWidth = sprite[0]?.length ?? ICON_SIZE;
+  const gridHeight = sprite.length || ICON_SIZE;
   return (
     <svg
       width={ICON_SIZE}
       height={ICON_SIZE}
-      viewBox={`0 0 ${ICON_SIZE} ${ICON_SIZE}`}
+      viewBox={`0 0 ${gridWidth} ${gridHeight}`}
       fill="none"
       shapeRendering="crispEdges"
       aria-hidden="true"

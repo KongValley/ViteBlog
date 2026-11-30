@@ -4,7 +4,7 @@ import { loadHighScores, saveHighScore } from './scores.ts';
 import { createShooterGame } from './shooter.ts';
 import { createSnakeGame } from './snake.ts';
 import { createTetrisGame } from './tetris.ts';
-import { emptyButtons } from './types.ts';
+import { emptyButtons, mapKeyboardButton } from './types.ts';
 
 const noopSound = () => {};
 
@@ -92,4 +92,20 @@ test('高分记录只保留最大值且不抛异常', () => {
 
   const lower = saveHighScore(higher, 'snake', 1);
   assert.equal(lower.snake, higher.snake);
+});
+
+test('键盘映射将 A/B 绑定到 J/K 并兼容大写与中文输入法物理键位', () => {
+  assert.equal(mapKeyboardButton('j'), 'a');
+  assert.equal(mapKeyboardButton('J'), 'a');
+  assert.equal(mapKeyboardButton('k'), 'b');
+  assert.equal(mapKeyboardButton('K'), 'b');
+  assert.equal(mapKeyboardButton('z'), undefined);
+  assert.equal(mapKeyboardButton('x'), undefined);
+  assert.equal(mapKeyboardButton(' '), 'a');
+  assert.equal(mapKeyboardButton('Enter'), 'a');
+  assert.equal(mapKeyboardButton('Backspace'), 'b');
+  assert.equal(mapKeyboardButton('Process', 'KeyJ'), 'a');
+  assert.equal(mapKeyboardButton('Process', 'KeyK'), 'b');
+  assert.equal(mapKeyboardButton('Process', 'KeyW'), 'up');
+  assert.equal(mapKeyboardButton('ArrowLeft'), 'left');
 });

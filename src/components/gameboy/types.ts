@@ -92,3 +92,40 @@ export function emptyButtons(): ButtonMap {
     select: false,
   };
 }
+
+const KEY_TO_BUTTON: Record<string, ButtonName> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  w: 'up',
+  s: 'down',
+  a: 'left',
+  d: 'right',
+  j: 'a',
+  ' ': 'a',
+  Enter: 'a',
+  k: 'b',
+  Backspace: 'b',
+  p: 'start',
+};
+
+const CODE_TO_BUTTON: Record<string, ButtonName> = {
+  KeyW: 'up',
+  KeyS: 'down',
+  KeyA: 'left',
+  KeyD: 'right',
+  KeyJ: 'a',
+  KeyK: 'b',
+  KeyP: 'start',
+  Space: 'a',
+};
+
+/** 将键盘事件按字母（优先）或物理键位（兼容中文输入法）映射到掌机按键 */
+export function mapKeyboardButton(
+  key: string,
+  code?: string,
+): ButtonName | undefined {
+  const normalized = key.length === 1 ? key.toLowerCase() : key;
+  return KEY_TO_BUTTON[normalized] ?? (code ? CODE_TO_BUTTON[code] : undefined);
+}

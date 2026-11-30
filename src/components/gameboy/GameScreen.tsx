@@ -258,7 +258,10 @@ export default function GameScreen({
           type="button"
           className="gb-hud-btn"
           title={muted ? '开启音效 (SELECT)' : '关闭音效 (SELECT)'}
-          onClick={onToggleMute}
+          onClick={() => {
+            onToggleMute();
+            onFocusShell();
+          }}
         >
           {muted ? '×' : '♪'}
         </button>

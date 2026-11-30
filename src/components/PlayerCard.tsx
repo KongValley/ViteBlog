@@ -20,6 +20,7 @@ import {
   GAMES,
   type GameFrameState,
   type GameId,
+  mapKeyboardButton,
   type SoundCue,
 } from './gameboy/types';
 import PlayerScreen from './PlayerScreen';
@@ -27,25 +28,6 @@ import PlayerScreen from './PlayerScreen';
 const GameScreen = lazy(() => import('./gameboy/GameScreen'));
 
 type ConsoleMode = 'standby' | 'menu' | 'game';
-
-const KEY_TO_BUTTON: Record<string, ButtonName> = {
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  w: 'up',
-  s: 'down',
-  a: 'left',
-  d: 'right',
-  z: 'a',
-  j: 'a',
-  ' ': 'a',
-  Enter: 'a',
-  x: 'b',
-  k: 'b',
-  Backspace: 'b',
-  p: 'start',
-};
 
 export default function PlayerCard() {
   const shellRef = useRef<HTMLDivElement>(null);
@@ -200,6 +182,13 @@ export default function PlayerCard() {
     [setVisualPressed],
   );
 
+  // 从待机进入菜单/游戏后等 DOM 提交 tabIndex 再聚焦机身，避免点“▶ 小游戏”后键盘无响应
+  useEffect(() => {
+    if (mode !== 'standby') {
+      focusShell();
+    }
+  }, [focusShell, mode]);
+
   // 仅在开机进入菜单/游戏后监听机身内的键盘事件与失焦事件
   useEffect(() => {
     const shell = shellRef.current;
@@ -233,9 +222,7 @@ export default function PlayerCard() {
         return;
       }
 
-      const normalized =
-        event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      const btn = KEY_TO_BUTTON[normalized];
+      const btn = mapKeyboardButton(event.key, event.code);
       if (!btn) return;
 
       event.preventDefault();
@@ -254,9 +241,7 @@ export default function PlayerCard() {
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
-      const normalized =
-        event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      const btn = KEY_TO_BUTTON[normalized];
+      const btn = mapKeyboardButton(event.key, event.code);
       if (!btn) return;
       setVisualPressed(btn, false);
       pressedRef.current[btn] = false;
@@ -450,8 +435,8 @@ export default function PlayerCard() {
               <button
                 type="button"
                 className={`gb-btn-round${uiPressed.b ? ' is-pressed' : ''}`}
-                aria-label="B 键 (X / 返回)"
-                title="B 键 (进入游戏 / 菜单返回)"
+                aria-label="B 键 (K / 返回)"
+                title="B 键 (K / 进入游戏 / 菜单返回)"
                 {...pointerHandlers('b')}
               />
               <b className="gb-key-label pixel-en">B</b>
@@ -460,8 +445,8 @@ export default function PlayerCard() {
               <button
                 type="button"
                 className={`gb-btn-round${uiPressed.a ? ' is-pressed' : ''}`}
-                aria-label="A 键 (Z / 空格 / 确认)"
-                title="A 键 (开机 / 确认 / 动作)"
+                aria-label="A 键 (J / 空格 / 确认)"
+                title="A 键 (J / 空格 / 开机 / 确认)"
                 {...pointerHandlers('a')}
               />
               <b className="gb-key-label pixel-en">A</b>
@@ -548,8 +533,8 @@ export default function PlayerCard() {
           {mode === 'standby'
             ? site.tagline
             : mode === 'menu'
-              ? '↑↓选关 · A开始 · B返回'
-              : '方向键/WASD · Z/空格=A · X=B · Esc=菜单'}
+              ? '↑↓/WS 选关 · J(A)开始 · K(B)返回'
+              : '方向键/WASD · J/空格=A · K=B · Esc=菜单'}
         </p>
       </div>
     </aside>
