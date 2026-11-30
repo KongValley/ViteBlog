@@ -1660,6 +1660,10 @@ a.tag:active {
   box-shadow: 6px 6px 0 var(--shadow);
 }
 
+.music-dock::after {
+  border-radius: 12px !important;
+}
+
 [data-theme="dark"] .music-dock {
   --music-hover: #24273c;
   --music-active: #2e324d;

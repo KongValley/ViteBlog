@@ -34,33 +34,307 @@
      + 呼吸间距,不然窄屏上两个贴边小控件会叠在一起 —— 挂件自然宽度(约 386px)
      比这条上限窄的时候,这条规则不生效,桌面端不受影响 */
   max-width: calc(100vw - var(--music-inset, 16px) * 2 - 78px);
+  transform-origin: left bottom;
+}
+
+/* 收起/展开时的外框脉冲光环(仅用户点击切换后触发,不影响挂件自身的 box-shadow) */
+.music-dock::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--music-accent, var(--red, #e43b44));
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.music-dock[data-motion="collapse"] {
+  animation: music-dock-collapse 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.music-dock[data-motion="expand"] {
+  animation: music-dock-expand 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.music-dock[data-motion="collapse"]::after {
+  animation: music-dock-ring-in 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.music-dock[data-motion="expand"]::after {
+  animation: music-dock-ring-out 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .music-dock-body {
   width: var(--music-width, 360px);
   max-width: 100%;
+  overflow: hidden;
+  transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 收起状态:只留封面方块(APlayer 在窄屏下的同款做法,这里自己控制) */
-.music-dock--mini .music-dock-body {
+/* 收起状态:只留封面方块(平滑收拢宽度与歌单高度,保留播放封面可点击;
+   注意 APlayer 会直接把 .aplayer 类挂到 .music-dock-body 自身上,所以不用 width: 100% 覆盖这里) */
+.music-dock.music-dock--mini .music-dock-body {
   width: 66px;
 }
 
-.music-dock--mini .aplayer {
-  width: 66px;
+.music-dock .aplayer .aplayer-body {
+  height: 66px;
+  overflow: hidden;
 }
 
-.music-dock--mini .aplayer .aplayer-body,
-.music-dock--mini .aplayer .aplayer-pic {
+.music-dock .aplayer .aplayer-pic {
   height: 66px;
   width: 66px;
+  overflow: hidden;
 }
 
-.music-dock--mini .aplayer .aplayer-info,
-.music-dock--mini .aplayer .aplayer-list,
+/* 收起/展开瞬间扫过封面的高光闪影 */
+.music-dock .aplayer .aplayer-pic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 18%,
+    rgba(255, 255, 255, 0.48) 50%,
+    transparent 82%
+  );
+  transform: translateX(-130%);
+  opacity: 0;
+}
+
+.music-dock[data-motion="collapse"] .aplayer .aplayer-pic {
+  animation: music-pic-pop-in 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.music-dock[data-motion="expand"] .aplayer .aplayer-pic {
+  animation: music-pic-pop-out 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.music-dock[data-motion="collapse"] .aplayer .aplayer-pic::after {
+  animation: music-pic-sheen-in 0.44s ease-out;
+}
+
+.music-dock[data-motion="expand"] .aplayer .aplayer-pic::after {
+  animation: music-pic-sheen-out 0.48s ease-out;
+}
+
+.music-dock .aplayer .aplayer-info {
+  overflow: hidden;
+  opacity: 1;
+  transform: translateX(0);
+  visibility: visible;
+  transition:
+    opacity 0.24s ease 0.08s,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.04s,
+    visibility 0s linear 0s;
+}
+
+.music-dock .aplayer .aplayer-info .aplayer-controller .aplayer-bar-wrap {
+  min-width: 0;
+}
+
+.music-dock .aplayer .aplayer-info .aplayer-controller .aplayer-time {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.music-dock.music-dock--mini .aplayer .aplayer-info {
+  opacity: 0;
+  transform: translateX(-10px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.16s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.34s;
+}
+
 .music-dock--mini .aplayer .aplayer-lrc,
 .music-dock--mini .music-dock-hint {
   display: none;
+}
+
+/* 把手图标与按钮点击反馈(与各主题自己的 .music-dock-toggle 配色解耦) */
+.music-dock-toggle {
+  z-index: 2;
+}
+
+.music-dock-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--music-accent, var(--red, #e43b44));
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.music-dock-toggle:active {
+  transform: scale(0.9);
+}
+
+.music-dock-toggle-icon {
+  display: inline-block;
+  line-height: 1;
+}
+
+.music-dock[data-motion="collapse"] .music-dock-toggle-icon {
+  animation: music-toggle-flip-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.music-dock[data-motion="expand"] .music-dock-toggle-icon {
+  animation: music-toggle-flip-out 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.music-dock[data-motion="collapse"] .music-dock-toggle::after {
+  animation: music-toggle-pulse-in 0.4s ease-out;
+}
+
+.music-dock[data-motion="expand"] .music-dock-toggle::after {
+  animation: music-toggle-pulse-out 0.42s ease-out;
+}
+
+@keyframes music-dock-collapse {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.96);
+  }
+  72% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes music-dock-expand {
+  0% {
+    transform: scale(0.96);
+  }
+  55% {
+    transform: scale(1.02);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes music-dock-ring-in {
+  0% {
+    opacity: 0.75;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes music-dock-ring-out {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05, 1.09);
+  }
+}
+
+@keyframes music-pic-pop-in {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes music-pic-pop-out {
+  0% {
+    transform: scale(0.94);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes music-pic-sheen-in {
+  0% {
+    opacity: 0.9;
+    transform: translateX(-130%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(130%);
+  }
+}
+
+@keyframes music-pic-sheen-out {
+  0% {
+    opacity: 0.9;
+    transform: translateX(130%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-130%);
+  }
+}
+
+@keyframes music-toggle-flip-in {
+  0% {
+    transform: scale(0.6) rotate(90deg);
+  }
+  65% {
+    transform: scale(1.22) rotate(-8deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes music-toggle-flip-out {
+  0% {
+    transform: scale(0.6) rotate(-90deg);
+  }
+  65% {
+    transform: scale(1.22) rotate(8deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes music-toggle-pulse-in {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes music-toggle-pulse-out {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
 }
 
 /* 收起/展开的小把手:结构 + 兜底外观。
@@ -82,11 +356,13 @@
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 :where(.music-dock-toggle:hover) {
   border-color: var(--music-accent, var(--red, #e43b44));
   color: var(--music-accent, var(--red, #e43b44));
+  transform: scale(1.08);
 }
 
 :where(.music-dock-hint) {
@@ -116,10 +392,30 @@
   order: -1;
   /* 列表翻到控制条上面后,分隔线要补在列表下沿 */
   border-bottom: 1px solid var(--music-line, var(--line, #e9e9e9));
+  opacity: 1;
+  visibility: visible;
+  transition:
+    max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease 0.06s,
+    border-bottom-width 0.2s ease,
+    visibility 0s linear 0s;
 }
 
 .music-dock .aplayer .aplayer-list.aplayer-list-hide {
   border-bottom: none;
+}
+
+.music-dock.music-dock--mini .aplayer .aplayer-list {
+  max-height: 0 !important;
+  opacity: 0;
+  border-bottom-width: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    border-bottom-width 0.2s ease,
+    visibility 0s linear 0.28s;
 }
 
 .music-dock .aplayer.aplayer-withlist .aplayer-info {
@@ -246,6 +542,7 @@
 .music-dock .aplayer .aplayer-list :where(ol) li {
   border-top-color: var(--music-line, var(--line, #e9e9e9));
   color: var(--music-ink, var(--ink, #333));
+  white-space: nowrap;
 }
 
 .music-dock .aplayer .aplayer-list :where(ol) li .aplayer-list-index,
@@ -298,4 +595,20 @@
 /* 封面上的播放键:圆角跟随主题的圆角语言 */
 .music-dock .aplayer .aplayer-pic .aplayer-button {
   border-radius: var(--music-radius, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-dock,
+  .music-dock::after,
+  .music-dock-body,
+  .music-dock-toggle,
+  .music-dock-toggle::after,
+  .music-dock-toggle-icon,
+  .music-dock .aplayer .aplayer-pic,
+  .music-dock .aplayer .aplayer-pic::after,
+  .music-dock .aplayer .aplayer-info,
+  .music-dock .aplayer .aplayer-list {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -140,6 +140,8 @@ export default function MusicDock() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [mini, setMini] = useState(readStoredMini);
+  // 仅记录用户主动点击收起/展开后的动效方向;首屏挂载为 null,不额外播动画
+  const [motion, setMotion] = useState<'collapse' | 'expand' | null>(null);
 
   useEffect(() => {
     // site.yml 是构建期注入的静态配置,值不会变,所以依赖数组留空
@@ -222,7 +224,10 @@ export default function MusicDock() {
   const collapsed = mini && status.kind === 'ready';
 
   return (
-    <section className={`music-dock${collapsed ? ' music-dock--mini' : ''}`}>
+    <section
+      className={`music-dock${collapsed ? ' music-dock--mini' : ''}`}
+      data-motion={motion ?? undefined}
+    >
       {status.kind === 'ready' && (
         <button
           type="button"
@@ -230,9 +235,15 @@ export default function MusicDock() {
           aria-expanded={!collapsed}
           aria-label={collapsed ? '展开播放器' : '收起播放器'}
           title={collapsed ? '展开播放器' : '收起播放器'}
-          onClick={() => setMini((value) => !value)}
+          onClick={() => {
+            const next = !mini;
+            setMini(next);
+            setMotion(next ? 'collapse' : 'expand');
+          }}
         >
-          <span aria-hidden="true">{collapsed ? '▶' : '◀'}</span>
+          <span className="music-dock-toggle-icon" aria-hidden="true">
+            {collapsed ? '▶' : '◀'}
+          </span>
         </button>
       )}
       <div className="music-dock-body" ref={bodyRef} />
