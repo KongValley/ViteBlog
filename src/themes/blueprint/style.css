@@ -1456,8 +1456,10 @@ a {
   --music-muted: var(--bp-mut);
   --music-line: var(--bp-line);
   --music-accent: var(--bp-mark);
-  /* 当前播放曲目的底色(适配层读 --music-active),用标注索引选中态的同一层浅色 */
+  /* 当前播放曲目的底色(适配层读 --music-active),用标注索引选中态的同一层浅色;
+     悬停行不要退回半透明亮蓝 --bp-line(深色下会把作者名压糊),改用正文色浅洗底 */
   --music-active: color-mix(in srgb, var(--bp-mark) 14%, transparent);
+  --music-hover: color-mix(in srgb, var(--bp-ink) 8%, transparent);
   --music-radius: 0;
   --music-font: var(--bp-mono);
   /* 展开宽度按本主题字号定;贴边距离和右下角的 .back-top 对齐 */

@@ -1639,7 +1639,16 @@ a.tag:active {
 
 /* ---------- 全局音乐挂件:贴左下角,可收成一张封面方块(Meting 接口 + APlayer,配置见 site.yml 的 music) ---------- */
 .music-dock {
-  /* APlayer 适配变量(见 src/components/MusicDock.css):像素风一律直角 */
+  /* APlayer 适配变量(见 src/components/MusicDock.css):像素风一律直角;
+     --line 在本主题里是深黑/浅米白粗边线,不显式指定 --music-hover / --music-active 的话,
+     歌单悬停行与当前播放行会退回 --line,导致文字和底色撞在一起 */
+  --music-bg: var(--surface);
+  --music-ink: var(--ink);
+  --music-muted: var(--muted);
+  --music-line: var(--line);
+  --music-accent: var(--red);
+  --music-hover: #f7eac0;
+  --music-active: #f8df94;
   --music-radius: 0;
   --music-font: var(--font-body);
   --music-width: 340px;
@@ -1651,6 +1660,28 @@ a.tag:active {
   box-shadow: 6px 6px 0 var(--shadow);
 }
 
+[data-theme="dark"] .music-dock {
+  --music-hover: #24273c;
+  --music-active: #2e324d;
+}
+
+/* 歌单悬停 / 当前播放行:拉高行内文字与次要信息对比度 */
+.music-dock .aplayer .aplayer-list ol li:hover,
+.music-dock .aplayer .aplayer-list ol li.aplayer-list-light {
+  --music-ink: var(--ink-strong);
+  --music-muted: #554c3c;
+}
+
+[data-theme="dark"] .music-dock .aplayer .aplayer-list ol li:hover,
+[data-theme="dark"]
+  .music-dock
+  .aplayer
+  .aplayer-list
+  ol
+  li.aplayer-list-light {
+  --music-muted: #b5b0c4;
+}
+
 /* 收起/展开的小把手:挂在挂件右上角外侧,像素方钉 */
 .music-dock-toggle {
   top: -13px;
@@ -1659,7 +1690,7 @@ a.tag:active {
   height: 26px;
   border: 3px solid var(--line);
   background: var(--gold);
-  color: var(--pixel-outline);
+  color: #1a1c2c;
   font-size: 9px;
 }
 
