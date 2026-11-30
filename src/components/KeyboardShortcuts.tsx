@@ -12,6 +12,7 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ['t'], label: '标签页' },
   { keys: ['c'], label: '分类页' },
   { keys: ['a'], label: '归档页' },
+  { keys: ['u'], label: '前端工具箱' },
   { keys: ['b'], label: '回到页面顶部' },
   { keys: ['←', '→'], label: '文章页:较新一篇 / 较早一篇' },
 ];
@@ -152,6 +153,10 @@ export default function KeyboardShortcuts() {
         case 'a':
           event.preventDefault();
           go('/archive');
+          return;
+        case 'u':
+          event.preventDefault();
+          go('/tools');
           return;
         case 'b':
           event.preventDefault();

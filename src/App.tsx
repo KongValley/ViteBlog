@@ -22,6 +22,7 @@ const Categories = lazy(() => import('./views/Categories'));
 const Category = lazy(() => import('./views/Category'));
 const Archive = lazy(() => import('./views/Archive'));
 const Random = lazy(() => import('./views/Random'));
+const Tools = lazy(() => import('./views/Tools'));
 const NotFound = lazy(() => import('./views/NotFound'));
 const Links = lazy(() => import('./views/Links'));
 
@@ -94,6 +95,9 @@ export default function App() {
               <NavLink to="/archive" className="nav-link">
                 归档
               </NavLink>
+              <NavLink to="/tools" className="nav-link">
+                工具
+              </NavLink>
               <NavLink to="/about" className="nav-link">
                 关于
               </NavLink>
@@ -120,6 +124,7 @@ export default function App() {
                 <Route path="/categories/:name" element={<Category />} />
                 <Route path="/archive" element={<Archive />} />
                 <Route path="/search" element={<Search />} />
+                <Route path="/tools" element={<Tools />} />
                 <Route path="/random" element={<Random />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/links" element={<Links />} />

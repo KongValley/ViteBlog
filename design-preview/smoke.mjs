@@ -250,6 +250,22 @@ const PAGES = [
       [data.text > 60, `友链页有内容(正文 ${data.text} 字)`],
     ],
   },
+  {
+    name: 'tools',
+    path: `${BASE}tools`,
+    check: `JSON.stringify({
+      tabs: document.querySelectorAll('.tools-tab').length,
+      workbench: !!document.querySelector('.tools-workbench'),
+      text: document.body.innerText.length,
+      title: document.title,
+    })`,
+    assert: (data) => [
+      [data.tabs === 8, `工具箱包含 8 个工具入口(实际 ${data.tabs})`],
+      [data.workbench, '工具箱工作区已渲染'],
+      [data.title.includes('前端工具箱'), `页面标题正确(${data.title})`],
+      [data.text > 100, `工具箱页有内容(正文 ${data.text} 字)`],
+    ],
+  },
 ];
 
 const problems = [];

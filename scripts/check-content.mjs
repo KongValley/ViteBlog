@@ -29,6 +29,7 @@ const STATIC_PAGES = [
   '/categories',
   '/archive',
   '/search',
+  '/tools',
   '/random',
   '/about',
   '/links',

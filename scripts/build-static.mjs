@@ -42,6 +42,7 @@ const STATIC_PAGES = [
   '/categories',
   '/archive',
   '/search',
+  '/tools',
   '/about',
   '/links',
 ];
@@ -562,6 +563,12 @@ function staticPageRecords(posts, categories) {
       description: `按时间浏览 ${posts.length} 篇文章${span ? `(${span})` : ''}。`,
     },
     { path: '/search', title: '搜索', description: '站内文章搜索' },
+    {
+      path: '/tools',
+      title: '前端工具箱',
+      description:
+        '面向前端开发的纯本地实用工具箱：JSON/TS 转换、编解码与 JWT、色彩与 WCAG 对比度、CSS 沙盒与 Clamp、正则调试、时间戳与 Cron、文本 Diff 与命名转换、二维码与 UUID 生成。',
+    },
     {
       path: '/about',
       title: '关于本站',
