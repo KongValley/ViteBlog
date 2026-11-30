@@ -165,12 +165,20 @@ export default function EasterEggs() {
     let progress = 0;
     const onKeyDown = (event: KeyboardEvent) => {
       // 组合键是浏览器/系统的,Ctrl+B、Ctrl+A 之类别算进序列
-      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat)
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.repeat
+      )
         return;
       const target = event.target;
       if (
         target instanceof HTMLElement &&
-        (target.isContentEditable || TYPING_TAGS.includes(target.tagName))
+        (target.isContentEditable ||
+          TYPING_TAGS.includes(target.tagName) ||
+          target.closest('.gb-shell[data-game-active="true"]'))
       ) {
         return;
       }
@@ -199,8 +207,15 @@ export default function EasterEggs() {
       if (event.button !== 0 || mq.matches) return;
       const { target } = event;
       if (!(target instanceof Element)) return;
-      // 只在首页游戏机卡片上冒粒子:整页点击不加噪声,音乐挂件这类固定控件也排除
-      if (!target.closest('.gb-shell') || target.closest('.music-dock')) return;
+      // 只在首页游戏机卡片上冒粒子:整页点击不加噪声,音乐挂件与正在玩游戏的按钮也排除
+      if (
+        !target.closest('.gb-shell') ||
+        target.closest('.music-dock') ||
+        target.closest('.gb-shell[data-game-active="true"] button') ||
+        target.closest('.gb-shell[data-game-active="true"] .gb-screen')
+      ) {
+        return;
+      }
       spark(event.clientX, event.clientY);
     };
 
