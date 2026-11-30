@@ -3,6 +3,14 @@
 ViteBlog 从 2026-09-15 开始搭建,一直持续部署(没有版本号),下面按日期倒序记录值得一提的变更。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## 2026-11-29
+
+### 变更
+
+- **移除 AI 图像封面生成功能**:删除 `scripts/gen-covers.mjs`、`scripts/cover-scenes.json` 与 `package.json` 中的
+  `cover:ai` 脚本(同步清理文档说明与本地 `.env.local` 网关配置);已生成的 62 张文章封面与 frontmatter `cover`
+  字段保持不变,后续仍可通过构建期自动封面(`scripts/build-covers.mjs`)、`npm run cover` 或手动放图配置封面。
+
 ## 2026-09-26
 
 ### 新增
