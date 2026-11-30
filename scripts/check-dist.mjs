@@ -15,7 +15,12 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'dist');
-const BASE = '/ViteBlog/';
+const BASE = (() => {
+  const raw = process.env.VITE_BASE?.trim();
+  if (!raw) return '/ViteBlog/';
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+})();
 
 if (!existsSync(DIST)) {
   console.error('缺少 dist(先 npm run build)');
@@ -71,7 +76,7 @@ for (const file of htmlFiles) {
 
   for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
     const url = match[1];
-    if (!url.startsWith(BASE) || url === BASE) continue;
+    if (url.startsWith('//') || !url.startsWith(BASE) || url === BASE) continue;
     const local = join(DIST, url.slice(BASE.length).split('?')[0]);
     if (!existsSync(local)) missingAssets.add(`${name} → ${url}`);
   }
@@ -119,11 +124,15 @@ for (const file of postFiles) {
   const label = relative(ROOT, file).replace(/\\/g, '/');
   if (cover) {
     if (/^https?:\/\//i.test(cover)) continue;
+    const normalizedCover =
+      BASE !== '/ViteBlog/' && cover.startsWith('/ViteBlog/')
+        ? `${BASE}${cover.slice('/ViteBlog/'.length)}`
+        : cover;
     const local = join(
       DIST,
-      cover.startsWith(BASE)
-        ? cover.slice(BASE.length)
-        : cover.replace(/^\//, ''),
+      normalizedCover.startsWith(BASE)
+        ? normalizedCover.slice(BASE.length)
+        : normalizedCover.replace(/^\//, ''),
     );
     if (!existsSync(local)) fail(`${label} 的封面文件不存在:${cover}`);
     continue;

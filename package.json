@@ -9,6 +9,8 @@
     "prebuild": "node scripts/build-icons.mjs && node scripts/subset-fonts.mjs && node scripts/build-search-index.mjs && node scripts/build-covers.mjs && node scripts/optimize-images.mjs",
     "build": "tsc --noEmit && vite build",
     "postbuild": "node scripts/build-og.mjs && node scripts/build-static.mjs && node scripts/prune-assets.mjs",
+    "build:scf": "node scripts/build-scf.mjs",
+    "deploy:scf": "node scripts/deploy-scf.mjs",
     "preview": "vite preview",
     "new": "node scripts/new-post.mjs",
     "images": "node scripts/optimize-images.mjs",

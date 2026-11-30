@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!!**/public", "!!**/design-preview"]
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/dist-scf",
+      "!!**/public",
+      "!!**/design-preview"
+    ]
   },
   "formatter": {
     "enabled": true,

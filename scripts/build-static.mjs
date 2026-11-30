@@ -97,8 +97,14 @@ function readSiteConfig() {
   }
 }
 
-// base 以 vite.config.ts 为准(仓库改名时只有那一处要改),读不出来再退回默认值
+// base 优先取构建环境变量 VITE_BASE(云函数等根路径部署会设成 /),
+// 否则以 vite.config.ts 为准(仓库改名时只有那一处要改),读不出来再退回默认值
 function readBase() {
+  const envBase = process.env.VITE_BASE?.trim();
+  if (envBase) {
+    const withLeading = envBase.startsWith('/') ? envBase : `/${envBase}`;
+    return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+  }
   const fallback = '/ViteBlog/';
   try {
     const raw = readFileSync(resolve(ROOT, 'vite.config.ts'), 'utf8');
@@ -110,10 +116,16 @@ function readBase() {
   }
 }
 
-// 站点绝对地址 = GitHub Pages 域名 + vite 的 base(项目页的 base 就是 /仓库名/)。
+// 站点绝对地址:优先取 SITE_URL(非 GitHub Pages 部署如腾讯云函数时使用);
+// 否则 = GitHub Pages 域名 + vite 的 base(项目页的 base 就是 /仓库名/)。
 // 域名从 site.yml 的仓库地址推:https://github.com/<user>/<repo> → https://<user>.github.io
 // (主机名大小写不敏感,统一小写);顺便核对仓库名与 base 是否还一致。
 function resolveOrigin(site, base) {
+  const envOrigin = process.env.SITE_URL?.trim();
+  if (envOrigin) {
+    return envOrigin.replace(/\/+$/, '');
+  }
+
   const user =
     typeof site.githubUser === 'string' ? site.githubUser.trim() : '';
   const repo =

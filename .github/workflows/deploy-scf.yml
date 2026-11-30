@@ -1,0 +1,64 @@
+name: Deploy to Tencent Cloud SCF
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tencent-scf
+  cancel-in-progress: true
+
+jobs:
+  deploy-scf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Content check
+        run: npm run check
+
+      - name: Theme contract
+        run: npm run check:themes
+
+      - name: Build SCF package
+        env:
+          SITE_URL: ${{ vars.SCF_SITE_URL || secrets.SCF_SITE_URL }}
+        run: npm run build:scf
+
+      - name: Upload scf-blog.zip artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: scf-blog-zip
+          path: scf-blog.zip
+          retention-days: 7
+
+      - name: Deploy to Tencent Cloud COS & SCF
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+          SCF_REGION: ${{ secrets.SCF_REGION }}
+          SCF_FUNCTION_NAME: ${{ secrets.SCF_FUNCTION_NAME }}
+          SCF_NAMESPACE: ${{ secrets.SCF_NAMESPACE }}
+          COS_BUCKET: ${{ secrets.COS_BUCKET }}
+          COS_REGION: ${{ secrets.COS_REGION }}
+          COS_OBJECT_KEY: ${{ secrets.COS_OBJECT_KEY }}
+        run: node scripts/deploy-scf.mjs --skip-if-unconfigured

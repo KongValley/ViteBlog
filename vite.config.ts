@@ -119,6 +119,13 @@ function postsIndex(): Plugin {
       const { meta, content } = parseFrontmatter(raw);
       const words = countWords(content);
       const slug = relative(dir, file).replace(/\\/g, '/').replace(/\.md$/, '');
+      const rawCover = meta.cover;
+      const normalizedCover =
+        typeof rawCover === 'string' &&
+        base !== '/ViteBlog/' &&
+        rawCover.startsWith('/ViteBlog/')
+          ? `${base}${rawCover.slice('/ViteBlog/'.length)}`
+          : rawCover;
       return {
         slug,
         title: meta.title ?? '未命名文章',
@@ -127,7 +134,8 @@ function postsIndex(): Plugin {
         tags: meta.tags ?? [],
         categories: meta.categories ?? [],
         excerpt: meta.excerpt ?? '',
-        cover: meta.cover ?? `${base}covers/${slug.replace(/\//g, '__')}.png`,
+        cover:
+          normalizedCover ?? `${base}covers/${slug.replace(/\//g, '__')}.png`,
         coverExplicit: Boolean(meta.cover),
         words,
         // 阅读时长:至少 1 分钟,免得短笔记显示 0
@@ -211,9 +219,16 @@ function imagesManifest(): Plugin {
   };
 }
 
-// base 必须与 GitHub 仓库名一致(GitHub Pages 会部署在 /仓库名/ 子路径下)
-// 如果仓库改名,记得同步修改这里
+function resolveBase(): string {
+  const raw = process.env.VITE_BASE?.trim();
+  if (!raw) return '/ViteBlog/';
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
+// base 默认与 GitHub 仓库名一致(GitHub Pages 会部署在 /仓库名/ 子路径下),
+// 部署到腾讯云函数等根路径服务时可通过 VITE_BASE=/ 覆盖
 export default defineConfig({
-  base: '/ViteBlog/',
+  base: resolveBase(),
   plugins: [react(), siteConfig(), postsIndex(), imagesManifest()],
 });

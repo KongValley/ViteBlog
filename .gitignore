@@ -9,7 +9,9 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-scf
 dist-ssr
+scf-blog.zip
 *.local
 
 # 构建期生成的中文字体子集与静态资源(scripts/subset-fonts.mjs 会自动重建)
