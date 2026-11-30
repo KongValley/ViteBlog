@@ -24,6 +24,9 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SCF_API_HOST = 'scf.tencentcloudapi.com';
 const SCF_API_VERSION = '2018-04-16';
 const DEFAULT_COS_TIMEOUT_MS = 90_000;
+const DEFAULT_COS_PART_TIMEOUT_MS = 60_000;
+const DEFAULT_COS_PART_SIZE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_COS_CONCURRENCY = 2;
 const DEFAULT_API_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_ATTEMPTS = 3;
 
@@ -111,6 +114,7 @@ export function signCosRequest({
   method = 'PUT',
   host,
   pathname,
+  queryParams = {},
   nowSeconds = Math.floor(Date.now() / 1000),
   ttlSeconds = 900,
 }) {
@@ -118,8 +122,20 @@ export function signCosRequest({
   const signKey = hmacSha1Hex(secretKey, keyTime);
   const normalizedMethod = method.toLowerCase();
   const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  const paramEntries = Object.entries(queryParams)
+    .map(([key, value]) => [
+      camSafeUrlEncode(key.toLowerCase()),
+      camSafeUrlEncode(
+        value === undefined || value === null ? '' : String(value),
+      ),
+    ])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const urlParamList = paramEntries.map(([key]) => key).join(';');
+  const httpParams = paramEntries
+    .map(([key, value]) => `${key}=${value}`)
+    .join('&');
   const httpHeaders = `host=${camSafeUrlEncode(host)}`;
-  const httpString = `${normalizedMethod}\n${normalizedPath}\n\n${httpHeaders}\n`;
+  const httpString = `${normalizedMethod}\n${normalizedPath}\n${httpParams}\n${httpHeaders}\n`;
   const stringToSign = `sha1\n${keyTime}\n${sha1Hex(httpString)}\n`;
   const signature = hmacSha1Hex(signKey, stringToSign);
 
@@ -129,7 +145,7 @@ export function signCosRequest({
     `q-sign-time=${keyTime}`,
     `q-key-time=${keyTime}`,
     'q-header-list=host',
-    'q-url-param-list=',
+    `q-url-param-list=${urlParamList}`,
     `q-signature=${signature}`,
   ].join('&');
 }
@@ -333,15 +349,31 @@ async function callScfApi(
   );
 }
 
-async function uploadToCos(
+function buildCosQueryString(queryParams) {
+  const entries = Object.entries(queryParams);
+  if (entries.length === 0) return '';
+  return `?${entries
+    .map(([key, value]) =>
+      value === '' || value === undefined || value === null
+        ? camSafeUrlEncode(key)
+        : `${camSafeUrlEncode(key)}=${camSafeUrlEncode(String(value))}`,
+    )
+    .join('&')}`;
+}
+
+async function cosRequest(
   config,
-  zipBuffer,
-  fetchImpl,
   {
-    timeoutMs = DEFAULT_COS_TIMEOUT_MS,
-    maxAttempts = DEFAULT_MAX_ATTEMPTS,
-    retryDelayMs = 3000,
-  } = {},
+    method,
+    queryParams = {},
+    headers = {},
+    body,
+    label,
+    timeoutMs,
+    maxAttempts,
+    retryDelayMs,
+  },
+  fetchImpl,
 ) {
   const host = `${config.cosBucket}.cos.${config.cosRegion}.myqcloud.com`;
   const encodedPath = config.objectKey
@@ -349,30 +381,32 @@ async function uploadToCos(
     .map(camSafeUrlEncode)
     .join('/');
   const pathname = `/${config.objectKey}`;
+  const queryString = buildCosQueryString(queryParams);
+  const url = `https://${host}/${encodedPath}${queryString}`;
 
-  await withRetry(
+  return await withRetry(
     async () => {
       // 每次重试都重签 COS 请求头,避免长时间退避后签名窗口过期
       const authorization = signCosRequest({
         secretId: config.secretId,
         secretKey: config.secretKey,
-        method: 'PUT',
+        method,
         host,
         pathname,
+        queryParams,
       });
 
       const response = await fetchWithTimeout(
         fetchImpl,
-        `https://${host}/${encodedPath}`,
+        url,
         {
-          method: 'PUT',
+          method,
           headers: {
             Host: host,
             Authorization: authorization,
-            'Content-Type': 'application/zip',
-            'Content-Length': String(zipBuffer.length),
+            ...headers,
           },
-          body: zipBuffer,
+          body,
         },
         timeoutMs,
       );
@@ -380,22 +414,230 @@ async function uploadToCos(
       if (!response.ok) {
         const detail = await response.text().catch(() => '');
         const error = new Error(
-          `上传 COS 失败 (HTTP ${response.status}): ${detail || response.statusText}`,
+          `${label} 失败 (HTTP ${response.status}): ${detail || response.statusText}`,
         );
+        error.status = response.status;
         error.retryable = isRetryableHttpStatus(response.status);
         throw error;
       }
+
+      return response;
     },
     {
       maxAttempts,
       retryDelayMs,
       onRetry: (attempt, total, error, delayMs) => {
         console.warn(
-          `[deploy-scf] COS 上传第 ${attempt}/${total} 次失败 (${error.message}),${Math.round(delayMs / 1000)}s 后重试...`,
+          `[deploy-scf] ${label} 第 ${attempt}/${total} 次失败 (${error.message}),${Math.round(delayMs / 1000)}s 后重试...`,
         );
       },
     },
   );
+}
+
+async function uploadSingleToCos(config, zipBuffer, fetchImpl, options) {
+  await cosRequest(
+    config,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Length': String(zipBuffer.length),
+      },
+      body: zipBuffer,
+      label: '上传 COS',
+      ...options,
+    },
+    fetchImpl,
+  );
+}
+
+async function uploadMultipartToCos(
+  config,
+  zipBuffer,
+  fetchImpl,
+  {
+    partSizeBytes,
+    partTimeoutMs,
+    concurrency,
+    maxAttempts,
+    retryDelayMs,
+    singleTimeoutMs,
+  },
+) {
+  let initResponse;
+  try {
+    initResponse = await cosRequest(
+      config,
+      {
+        method: 'POST',
+        queryParams: { uploads: '' },
+        label: '初始化 COS 分片上传',
+        timeoutMs: Math.min(partTimeoutMs, 30_000),
+        maxAttempts,
+        retryDelayMs,
+      },
+      fetchImpl,
+    );
+  } catch (error) {
+    // 仅授予 cos:PutObject 而未授予分片上传权限的子账号回退到单次 PUT
+    if (error.status === 403) {
+      console.warn(
+        '[deploy-scf] COS 分片上传无权限(403),回退为单次 PUT 上传...',
+      );
+      await uploadSingleToCos(config, zipBuffer, fetchImpl, {
+        timeoutMs: singleTimeoutMs,
+        maxAttempts,
+        retryDelayMs,
+      });
+      return;
+    }
+    throw error;
+  }
+
+  const initXml = await initResponse.text();
+  const uploadId = initXml.match(/<UploadId>([^<]+)<\/UploadId>/)?.[1]?.trim();
+  if (!uploadId) {
+    throw new Error(`初始化 COS 分片上传返回异常: ${initXml}`);
+  }
+
+  const totalParts = Math.ceil(zipBuffer.length / partSizeBytes);
+  const completedParts = new Array(totalParts);
+  let nextIndex = 0;
+
+  try {
+    const workerCount = Math.min(concurrency, totalParts);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (true) {
+          const index = nextIndex;
+          nextIndex += 1;
+          if (index >= totalParts) return;
+
+          const partNumber = index + 1;
+          const start = index * partSizeBytes;
+          const end = Math.min(start + partSizeBytes, zipBuffer.length);
+          const chunk = zipBuffer.subarray(start, end);
+          const startedAt = Date.now();
+
+          const partResponse = await cosRequest(
+            config,
+            {
+              method: 'PUT',
+              queryParams: { partNumber, uploadId },
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'Content-Length': String(chunk.length),
+              },
+              body: chunk,
+              label: `上传 COS 分片 ${partNumber}/${totalParts}`,
+              timeoutMs: partTimeoutMs,
+              maxAttempts,
+              retryDelayMs,
+            },
+            fetchImpl,
+          );
+
+          const rawEtag =
+            partResponse.headers.get('etag') ||
+            partResponse.headers.get('ETag') ||
+            '';
+          if (!rawEtag) {
+            throw new Error(`COS 分片 ${partNumber} 响应缺少 ETag`);
+          }
+          const etag = rawEtag.startsWith('"') ? rawEtag : `"${rawEtag}"`;
+          completedParts[index] = { partNumber, etag };
+          const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+          const chunkMB = (chunk.length / 1024 / 1024).toFixed(2);
+          console.log(
+            `[deploy-scf]   分片 ${partNumber}/${totalParts} 已上传 (${chunkMB} MB, ${elapsedSec}s)`,
+          );
+        }
+      }),
+    );
+
+    const completeXml = [
+      '<CompleteMultipartUpload>',
+      ...completedParts.map(({ partNumber, etag }) => {
+        const safeEtag = etag
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;');
+        return `<Part><PartNumber>${partNumber}</PartNumber><ETag>${safeEtag}</ETag></Part>`;
+      }),
+      '</CompleteMultipartUpload>',
+    ].join('');
+
+    const completeRes = await cosRequest(
+      config,
+      {
+        method: 'POST',
+        queryParams: { uploadId },
+        headers: {
+          'Content-Type': 'application/xml',
+          'Content-Length': String(Buffer.byteLength(completeXml)),
+        },
+        body: completeXml,
+        label: '合并 COS 分片',
+        timeoutMs: Math.max(partTimeoutMs, 60_000),
+        maxAttempts,
+        retryDelayMs,
+      },
+      fetchImpl,
+    );
+
+    const completeBody = await completeRes.text();
+    if (/<Error>/.test(completeBody)) {
+      throw new Error(`合并 COS 分片返回错误: ${completeBody}`);
+    }
+  } catch (error) {
+    // 清理未完成分片,避免在存储桶残留碎片
+    await cosRequest(
+      config,
+      {
+        method: 'DELETE',
+        queryParams: { uploadId },
+        label: '中止 COS 分片上传',
+        timeoutMs: 15_000,
+        maxAttempts: 1,
+        retryDelayMs: 0,
+      },
+      fetchImpl,
+    ).catch(() => {});
+    throw error;
+  }
+}
+
+async function uploadToCos(
+  config,
+  zipBuffer,
+  fetchImpl,
+  {
+    timeoutMs = DEFAULT_COS_TIMEOUT_MS,
+    partTimeoutMs = DEFAULT_COS_PART_TIMEOUT_MS,
+    partSizeBytes = DEFAULT_COS_PART_SIZE_BYTES,
+    concurrency = DEFAULT_COS_CONCURRENCY,
+    maxAttempts = DEFAULT_MAX_ATTEMPTS,
+    retryDelayMs = 3000,
+  } = {},
+) {
+  if (zipBuffer.length <= partSizeBytes) {
+    await uploadSingleToCos(config, zipBuffer, fetchImpl, {
+      timeoutMs,
+      maxAttempts,
+      retryDelayMs,
+    });
+    return;
+  }
+
+  await uploadMultipartToCos(config, zipBuffer, fetchImpl, {
+    partSizeBytes,
+    partTimeoutMs,
+    concurrency,
+    maxAttempts,
+    retryDelayMs,
+    singleTimeoutMs: timeoutMs,
+  });
 }
 
 async function waitForActive(
@@ -442,6 +684,9 @@ export async function deployScf(
     pollOptions,
     retryDelayMs = 3000,
     cosTimeoutMs = DEFAULT_COS_TIMEOUT_MS,
+    cosPartTimeoutMs = DEFAULT_COS_PART_TIMEOUT_MS,
+    cosPartSizeBytes = DEFAULT_COS_PART_SIZE_BYTES,
+    cosConcurrency = DEFAULT_COS_CONCURRENCY,
     cosMaxAttempts = DEFAULT_MAX_ATTEMPTS,
     apiTimeoutMs = DEFAULT_API_TIMEOUT_MS,
     apiMaxAttempts = DEFAULT_MAX_ATTEMPTS,
@@ -465,6 +710,9 @@ export async function deployScf(
   );
   await uploadToCos(config, zipBuffer, fetchImpl, {
     timeoutMs: cosTimeoutMs,
+    partTimeoutMs: cosPartTimeoutMs,
+    partSizeBytes: cosPartSizeBytes,
+    concurrency: cosConcurrency,
     maxAttempts: cosMaxAttempts,
     retryDelayMs,
   });
