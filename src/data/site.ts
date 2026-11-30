@@ -74,7 +74,7 @@ export interface Site {
 }
 
 const defaults: Site = {
-  name: 'ViteBlog',
+  name: 'BiteCss',
   tagline: '记录学习与生活',
   author: 'Blogger',
   since: new Date().getFullYear(),

@@ -28,7 +28,9 @@ export default function TerminalHome({
 }: HomeData) {
   const tagCount = new Set(posts.flatMap((p) => p.tags)).size;
   const seriesCount = new Set(posts.flatMap((p) => p.categories)).size;
-  const host = `${(site.githubUser || 'visitor').toLowerCase()}@viteblog`;
+  const hostName =
+    site.name.trim().toLowerCase().replace(/\s+/g, '') || 'bitecss';
+  const host = `${(site.githubUser || 'visitor').toLowerCase()}@${hostName}`;
 
   return (
     <>

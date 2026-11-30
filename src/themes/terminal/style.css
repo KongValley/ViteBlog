@@ -163,7 +163,7 @@ body::after {
 
 /* 底部 vim 状态栏(固定在视口底部) */
 .page::after {
-  content: "-- NORMAL --   ·   viteblog @ main   ·   utf-8   ·   lf";
+  content: "-- NORMAL --   ·   bitecss @ main   ·   utf-8   ·   lf";
   position: fixed;
   left: 0;
   right: 0;
@@ -1000,7 +1000,7 @@ body::after {
 }
 
 .empty-block::before {
-  content: "visitor@viteblog:~$ cat posts/404.md";
+  content: "visitor@bitecss:~$ cat posts/404.md";
   display: block;
   margin-bottom: 20px;
   color: var(--tm-mut);
@@ -1170,7 +1170,7 @@ body::after {
 }
 
 .footer .container::before {
-  content: "visitor@viteblog:~$ exit";
+  content: "visitor@bitecss:~$ exit";
   display: block;
   margin-bottom: 12px;
   color: var(--tm-mut);
