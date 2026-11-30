@@ -23,6 +23,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SCF_API_HOST = 'scf.tencentcloudapi.com';
 const SCF_API_VERSION = '2018-04-16';
+const DEFAULT_COS_TIMEOUT_MS = 90_000;
+const DEFAULT_API_TIMEOUT_MS = 30_000;
+const DEFAULT_MAX_ATTEMPTS = 3;
 
 const REQUIRED_KEYS = [
   'TENCENT_SECRET_ID',
@@ -195,71 +198,211 @@ function sleep(ms) {
   return new Promise((resolveTimer) => setTimeout(resolveTimer, ms));
 }
 
-async function callScfApi(config, action, payload, fetchImpl) {
-  const signed = signTc3Request({
-    secretId: config.secretId,
-    secretKey: config.secretKey,
-    region: config.scfRegion,
-    action,
-    payload,
-  });
-  const response = await fetchImpl(`https://${SCF_API_HOST}`, {
-    method: 'POST',
-    headers: signed.headers,
-    body: signed.body,
-  });
-  const data = await response.json();
-  if (!response.ok || data?.Response?.Error) {
-    const err = data?.Response?.Error;
-    const error = new Error(
-      err
-        ? `SCF ${action} 失败 [${err.Code}]: ${err.Message}`
-        : `SCF ${action} HTTP ${response.status}`,
-    );
-    error.code = err?.Code;
-    throw error;
-  }
-  return data.Response;
+function isRetryableHttpStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
 }
 
-async function uploadToCos(config, zipBuffer, fetchImpl) {
+function formatNetworkError(error) {
+  if (!(error instanceof Error)) {
+    return new Error(String(error));
+  }
+  const cause = error.cause;
+  const detail = cause?.code || cause?.message;
+  if (detail && !error.message.includes(detail)) {
+    const wrapped = new Error(`${error.message} (${detail})`, { cause });
+    wrapped.code = error.code || cause?.code;
+    return wrapped;
+  }
+  return error;
+}
+
+/** 带超时的 fetch 封装:超时或底层断链时标为可重试错误,并立即中止底层请求 */
+async function fetchWithTimeout(fetchImpl, url, options, timeoutMs) {
+  const controller = new AbortController();
+  return await new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(`请求超时 (>${Math.round(timeoutMs / 1000)}s)`);
+      err.code = 'ETIMEDOUT';
+      err.retryable = true;
+      controller.abort(err);
+      rejectPromise(err);
+    }, timeoutMs);
+
+    Promise.resolve()
+      .then(() => fetchImpl(url, { ...options, signal: controller.signal }))
+      .then(
+        (response) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolvePromise(response);
+        },
+        (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const formatted = formatNetworkError(error);
+          if (formatted.retryable === undefined) {
+            formatted.retryable =
+              formatted instanceof TypeError ||
+              formatted.name === 'AbortError' ||
+              Boolean(formatted.cause);
+          }
+          rejectPromise(formatted);
+        },
+      );
+  });
+}
+
+async function withRetry(fn, { maxAttempts, retryDelayMs, onRetry }) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      if (!error?.retryable || attempt >= maxAttempts) {
+        throw error;
+      }
+      const delayMs = retryDelayMs * 2 ** (attempt - 1);
+      onRetry?.(attempt, maxAttempts, error, delayMs);
+      if (delayMs > 0) {
+        await sleep(delayMs);
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function callScfApi(
+  config,
+  action,
+  payload,
+  fetchImpl,
+  {
+    timeoutMs = DEFAULT_API_TIMEOUT_MS,
+    maxAttempts = DEFAULT_MAX_ATTEMPTS,
+    retryDelayMs = 3000,
+  } = {},
+) {
+  return await withRetry(
+    async () => {
+      const signed = signTc3Request({
+        secretId: config.secretId,
+        secretKey: config.secretKey,
+        region: config.scfRegion,
+        action,
+        payload,
+      });
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        `https://${SCF_API_HOST}`,
+        {
+          method: 'POST',
+          headers: signed.headers,
+          body: signed.body,
+        },
+        timeoutMs,
+      );
+      const data = await response.json();
+      if (!response.ok || data?.Response?.Error) {
+        const err = data?.Response?.Error;
+        const error = new Error(
+          err
+            ? `SCF ${action} 失败 [${err.Code}]: ${err.Message}`
+            : `SCF ${action} HTTP ${response.status}`,
+        );
+        error.code = err?.Code;
+        error.retryable = !err && isRetryableHttpStatus(response.status);
+        throw error;
+      }
+      return data.Response;
+    },
+    {
+      maxAttempts,
+      retryDelayMs,
+      onRetry: (attempt, total, error, delayMs) => {
+        console.warn(
+          `[deploy-scf] SCF ${action} 第 ${attempt}/${total} 次失败 (${error.message}),${Math.round(delayMs / 1000)}s 后重试...`,
+        );
+      },
+    },
+  );
+}
+
+async function uploadToCos(
+  config,
+  zipBuffer,
+  fetchImpl,
+  {
+    timeoutMs = DEFAULT_COS_TIMEOUT_MS,
+    maxAttempts = DEFAULT_MAX_ATTEMPTS,
+    retryDelayMs = 3000,
+  } = {},
+) {
   const host = `${config.cosBucket}.cos.${config.cosRegion}.myqcloud.com`;
   const encodedPath = config.objectKey
     .split('/')
     .map(camSafeUrlEncode)
     .join('/');
   const pathname = `/${config.objectKey}`;
-  const authorization = signCosRequest({
-    secretId: config.secretId,
-    secretKey: config.secretKey,
-    method: 'PUT',
-    host,
-    pathname,
-  });
 
-  const response = await fetchImpl(`https://${host}/${encodedPath}`, {
-    method: 'PUT',
-    headers: {
-      Host: host,
-      Authorization: authorization,
-      'Content-Type': 'application/zip',
-      'Content-Length': String(zipBuffer.length),
+  await withRetry(
+    async () => {
+      // 每次重试都重签 COS 请求头,避免长时间退避后签名窗口过期
+      const authorization = signCosRequest({
+        secretId: config.secretId,
+        secretKey: config.secretKey,
+        method: 'PUT',
+        host,
+        pathname,
+      });
+
+      const response = await fetchWithTimeout(
+        fetchImpl,
+        `https://${host}/${encodedPath}`,
+        {
+          method: 'PUT',
+          headers: {
+            Host: host,
+            Authorization: authorization,
+            'Content-Type': 'application/zip',
+            'Content-Length': String(zipBuffer.length),
+          },
+          body: zipBuffer,
+        },
+        timeoutMs,
+      );
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        const error = new Error(
+          `上传 COS 失败 (HTTP ${response.status}): ${detail || response.statusText}`,
+        );
+        error.retryable = isRetryableHttpStatus(response.status);
+        throw error;
+      }
     },
-    body: zipBuffer,
-  });
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(
-      `上传 COS 失败 (HTTP ${response.status}): ${detail || response.statusText}`,
-    );
-  }
+    {
+      maxAttempts,
+      retryDelayMs,
+      onRetry: (attempt, total, error, delayMs) => {
+        console.warn(
+          `[deploy-scf] COS 上传第 ${attempt}/${total} 次失败 (${error.message}),${Math.round(delayMs / 1000)}s 后重试...`,
+        );
+      },
+    },
+  );
 }
 
 async function waitForActive(
   config,
   fetchImpl,
   { maxAttempts = 24, intervalMs = 2500 } = {},
+  apiOptions,
 ) {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const res = await callScfApi(
@@ -270,6 +413,7 @@ async function waitForActive(
         Namespace: config.namespace,
       },
       fetchImpl,
+      apiOptions,
     );
     const status = res.Status;
     if (status === 'Active') {
@@ -297,6 +441,10 @@ export async function deployScf(
     fileExists = existsSync,
     pollOptions,
     retryDelayMs = 3000,
+    cosTimeoutMs = DEFAULT_COS_TIMEOUT_MS,
+    cosMaxAttempts = DEFAULT_MAX_ATTEMPTS,
+    apiTimeoutMs = DEFAULT_API_TIMEOUT_MS,
+    apiMaxAttempts = DEFAULT_MAX_ATTEMPTS,
   } = {},
 ) {
   if (!fileExists(config.zipPath)) {
@@ -305,12 +453,21 @@ export async function deployScf(
     );
   }
 
+  const apiOptions = {
+    timeoutMs: apiTimeoutMs,
+    maxAttempts: apiMaxAttempts,
+    retryDelayMs,
+  };
   const zipBuffer = readZip(config.zipPath);
   const sizeMB = (zipBuffer.length / 1024 / 1024).toFixed(2);
   console.log(
     `[deploy-scf] 1/3 上传 ${sizeMB} MB 到 COS: ${config.cosBucket}/${config.objectKey} (${config.cosRegion})...`,
   );
-  await uploadToCos(config, zipBuffer, fetchImpl);
+  await uploadToCos(config, zipBuffer, fetchImpl, {
+    timeoutMs: cosTimeoutMs,
+    maxAttempts: cosMaxAttempts,
+    retryDelayMs,
+  });
 
   console.log(
     `[deploy-scf] 2/3 更新云函数代码: ${config.functionName} (${config.scfRegion}, namespace=${config.namespace})...`,
@@ -332,6 +489,7 @@ export async function deployScf(
           Publish: config.publish,
         },
         fetchImpl,
+        apiOptions,
       );
       break;
     } catch (error) {
@@ -355,7 +513,12 @@ export async function deployScf(
   }
 
   console.log('[deploy-scf] 3/3 等待云函数更新生效...');
-  const fnInfo = await waitForActive(config, fetchImpl, pollOptions);
+  const fnInfo = await waitForActive(
+    config,
+    fetchImpl,
+    pollOptions,
+    apiOptions,
+  );
   console.log(
     `[deploy-scf] 部署完成 ✅ 函数 ${fnInfo.FunctionName || config.functionName} 状态: ${fnInfo.Status}`,
   );

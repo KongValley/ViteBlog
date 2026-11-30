@@ -151,3 +151,137 @@ test('deployScf 按顺序上传 COS、调用 UpdateFunctionCode 并轮询 GetFun
   assert.equal(calls[2].headers['X-TC-Action'], 'GetFunction');
   assert.equal(calls[3].headers['X-TC-Action'], 'GetFunction');
 });
+
+function testConfig() {
+  return normalizeConfig({
+    TENCENT_SECRET_ID: 'ak',
+    TENCENT_SECRET_KEY: 'sk',
+    SCF_REGION: 'ap-guangzhou',
+    SCF_FUNCTION_NAME: 'my-blog',
+    COS_BUCKET: 'viteblog-1250000000',
+  });
+}
+
+test('COS 上传超时或 5xx 时按次数重试并最终成功', async () => {
+  let cosCalls = 0;
+
+  const mockFetch = async (url, options) => {
+    if (url.includes('.cos.')) {
+      cosCalls += 1;
+      if (cosCalls === 1) {
+        // 首次模拟挂起直到 AbortSignal 触发超时
+        return await new Promise((_, reject) => {
+          options.signal.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        });
+      }
+      if (cosCalls === 2) {
+        return new Response('service unavailable', { status: 503 });
+      }
+      return new Response('', { status: 200 });
+    }
+    const action = options.headers['X-TC-Action'];
+    if (action === 'UpdateFunctionCode') {
+      return new Response(
+        JSON.stringify({ Response: { RequestId: 'req-1' } }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        Response: { FunctionName: 'my-blog', Status: 'Active' },
+      }),
+      { status: 200 },
+    );
+  };
+
+  await deployScf(testConfig(), {
+    fetchImpl: mockFetch,
+    fileExists: () => true,
+    readZip: () => Buffer.from('zip'),
+    pollOptions: { maxAttempts: 2, intervalMs: 1 },
+    cosTimeoutMs: 20,
+    cosMaxAttempts: 3,
+    retryDelayMs: 0,
+  });
+
+  assert.equal(cosCalls, 3);
+});
+
+test('COS 返回 403 权限错误时不重试,超时耗尽则抛出明确超时错误', async () => {
+  let forbiddenCalls = 0;
+  await assert.rejects(
+    () =>
+      deployScf(testConfig(), {
+        fetchImpl: async () => {
+          forbiddenCalls += 1;
+          return new Response('AccessDenied', { status: 403 });
+        },
+        fileExists: () => true,
+        readZip: () => Buffer.from('zip'),
+        cosMaxAttempts: 3,
+        retryDelayMs: 0,
+      }),
+    /上传 COS 失败 \(HTTP 403\)/,
+  );
+  assert.equal(forbiddenCalls, 1);
+
+  let timeoutCalls = 0;
+  await assert.rejects(
+    () =>
+      deployScf(testConfig(), {
+        fetchImpl: async () => {
+          timeoutCalls += 1;
+          return await new Promise(() => {});
+        },
+        fileExists: () => true,
+        readZip: () => Buffer.from('zip'),
+        cosTimeoutMs: 15,
+        cosMaxAttempts: 2,
+        retryDelayMs: 0,
+      }),
+    /请求超时/,
+  );
+  assert.equal(timeoutCalls, 2);
+});
+
+test('SCF API 遇到偶发网络错误时自动重试', async () => {
+  let updateCalls = 0;
+
+  const mockFetch = async (url, options) => {
+    if (url.includes('.cos.')) {
+      return new Response('', { status: 200 });
+    }
+    const action = options.headers['X-TC-Action'];
+    if (action === 'UpdateFunctionCode') {
+      updateCalls += 1;
+      if (updateCalls === 1) {
+        throw new TypeError('fetch failed', {
+          cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }),
+        });
+      }
+      return new Response(
+        JSON.stringify({ Response: { RequestId: 'req-1' } }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        Response: { FunctionName: 'my-blog', Status: 'Active' },
+      }),
+      { status: 200 },
+    );
+  };
+
+  await deployScf(testConfig(), {
+    fetchImpl: mockFetch,
+    fileExists: () => true,
+    readZip: () => Buffer.from('zip'),
+    pollOptions: { maxAttempts: 2, intervalMs: 1 },
+    apiMaxAttempts: 2,
+    retryDelayMs: 0,
+  });
+
+  assert.equal(updateCalls, 2);
+});
