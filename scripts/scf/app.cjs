@@ -3,6 +3,8 @@
 // 必须监听 0.0.0.0:9000(或环境变量 PORT),由 scf_bootstrap 拉起。
 
 // biome-ignore lint/style/useNodejsImportProtocol: 兼容 Node.js 12.16 运行时(不支持 node: 前缀)
+const crypto = require('crypto');
+// biome-ignore lint/style/useNodejsImportProtocol: 兼容 Node.js 12.16 运行时(不支持 node: 前缀)
 const fs = require('fs');
 // biome-ignore lint/style/useNodejsImportProtocol: 兼容 Node.js 12.16 运行时(不支持 node: 前缀)
 const http = require('http');
@@ -13,6 +15,9 @@ const zlib = require('zlib');
 
 const ORIGIN_PLACEHOLDER = 'https://__SCF_ORIGIN__';
 const GZIP_THRESHOLD = 1024;
+const MAX_CACHE_FILE_BYTES = 512 * 1024;
+const MAX_CACHE_TOTAL_BYTES = 16 * 1024 * 1024;
+const MAX_RESOLVE_CACHE = 512;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -134,8 +139,92 @@ function shouldRewriteOrigin(filePath) {
   );
 }
 
+function computeWeakEtag(buffer) {
+  const hash = crypto
+    .createHash('sha1')
+    .update(buffer)
+    .digest('hex')
+    .slice(0, 16);
+  return `W/"${hash}"`;
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch) return false;
+  const trimmed = String(ifNoneMatch).trim();
+  if (trimmed === '*') return true;
+  const normalizedTarget = etag.replace(/^W\//, '');
+  const parts = trimmed.split(',');
+  for (let i = 0; i < parts.length; i += 1) {
+    const token = parts[i].trim().replace(/^W\//, '');
+    if (token === normalizedTarget) return true;
+  }
+  return false;
+}
+
 function createHandler(publicDir) {
   const rootDir = path.resolve(publicDir);
+  const resolveCache = new Map();
+  const bodyCache = new Map();
+  let cachedBytes = 0;
+
+  function resolveCached(pathname) {
+    if (resolveCache.has(pathname)) {
+      return resolveCache.get(pathname);
+    }
+    const resolved = resolveTarget(rootDir, pathname);
+    if (resolved.status === 200 && resolveCache.size < MAX_RESOLVE_CACHE) {
+      resolveCache.set(pathname, resolved);
+    }
+    return resolved;
+  }
+
+  function cacheSet(key, entry) {
+    const size = entry.body.length + (entry.gzipped ? entry.gzipped.length : 0);
+    if (size > MAX_CACHE_FILE_BYTES) return;
+    if (cachedBytes + size > MAX_CACHE_TOTAL_BYTES) {
+      // 超出上限时清空热缓存重新统计,避免在内存受限的云函数实例里无界增长
+      bodyCache.clear();
+      cachedBytes = 0;
+    }
+    bodyCache.set(key, entry);
+    cachedBytes += size;
+  }
+
+  function sendResponse(req, res, status, filePath, entry) {
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const method = (req.method || 'GET').toUpperCase();
+    const headers = {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControlFor(rootDir, filePath),
+      ETag: entry.etag,
+    };
+    if (entry.compressible) headers.Vary = 'Accept-Encoding';
+
+    if (etagMatches(req.headers['if-none-match'], entry.etag)) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    const wantsGzip =
+      method === 'GET' &&
+      entry.compressible &&
+      acceptEncoding.indexOf('gzip') !== -1;
+
+    if (wantsGzip && entry.gzipped) {
+      headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = entry.gzipped.length;
+      res.writeHead(status, headers);
+      res.end(entry.gzipped);
+      return;
+    }
+
+    headers['Content-Length'] = entry.body.length;
+    res.writeHead(status, headers);
+    res.end(method === 'HEAD' ? undefined : entry.body);
+  }
 
   return function handleRequest(req, res) {
     const method = (req.method || 'GET').toUpperCase();
@@ -162,7 +251,7 @@ function createHandler(publicDir) {
       return;
     }
 
-    const resolved = resolveTarget(rootDir, pathname);
+    const resolved = resolveCached(pathname);
     if (!resolved.file) {
       res.writeHead(resolved.status, {
         'Content-Type': 'text/plain; charset=utf-8',
@@ -175,6 +264,17 @@ function createHandler(publicDir) {
       return;
     }
 
+    const needsOrigin = shouldRewriteOrigin(resolved.file);
+    const origin = needsOrigin ? getRequestOrigin(req) : '';
+    const cacheKey = needsOrigin
+      ? `${resolved.file}::${origin}`
+      : resolved.file;
+    const cached = bodyCache.get(cacheKey);
+    if (cached) {
+      sendResponse(req, res, resolved.status, resolved.file, cached);
+      return;
+    }
+
     fs.readFile(resolved.file, (err, rawBody) => {
       if (err) {
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -183,52 +283,38 @@ function createHandler(publicDir) {
       }
 
       let body = rawBody;
-      if (shouldRewriteOrigin(resolved.file)) {
-        const origin = getRequestOrigin(req);
-        if (origin) {
-          const text = body.toString('utf8');
-          if (text.indexOf(ORIGIN_PLACEHOLDER) !== -1) {
-            body = Buffer.from(
-              text.split(ORIGIN_PLACEHOLDER).join(origin),
-              'utf8',
-            );
-          }
+      if (needsOrigin && origin) {
+        const text = body.toString('utf8');
+        if (text.indexOf(ORIGIN_PLACEHOLDER) !== -1) {
+          body = Buffer.from(
+            text.split(ORIGIN_PLACEHOLDER).join(origin),
+            'utf8',
+          );
         }
       }
 
       const ext = path.extname(resolved.file).toLowerCase();
       const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-      const headers = {
-        'Content-Type': contentType,
-        'Cache-Control': cacheControlFor(rootDir, resolved.file),
-      };
+      const compressible =
+        body.length >= GZIP_THRESHOLD && COMPRESSIBLE.test(contentType);
+      const etag = computeWeakEtag(body);
 
-      const acceptEncoding = String(req.headers['accept-encoding'] || '');
-      const canGzip =
-        method === 'GET' &&
-        body.length >= GZIP_THRESHOLD &&
-        COMPRESSIBLE.test(contentType) &&
-        acceptEncoding.indexOf('gzip') !== -1;
-
-      if (!canGzip) {
-        headers['Content-Length'] = body.length;
-        res.writeHead(resolved.status, headers);
-        res.end(method === 'HEAD' ? undefined : body);
+      if (!compressible) {
+        const entry = { body, etag, compressible: false, gzipped: null };
+        cacheSet(cacheKey, entry);
+        sendResponse(req, res, resolved.status, resolved.file, entry);
         return;
       }
 
       zlib.gzip(body, (zipErr, zipped) => {
-        if (zipErr) {
-          headers['Content-Length'] = body.length;
-          res.writeHead(resolved.status, headers);
-          res.end(body);
-          return;
-        }
-        headers['Content-Encoding'] = 'gzip';
-        headers.Vary = 'Accept-Encoding';
-        headers['Content-Length'] = zipped.length;
-        res.writeHead(resolved.status, headers);
-        res.end(zipped);
+        const entry = {
+          body,
+          etag,
+          compressible: !zipErr,
+          gzipped: zipErr ? null : zipped,
+        };
+        cacheSet(cacheKey, entry);
+        sendResponse(req, res, resolved.status, resolved.file, entry);
       });
     });
   };

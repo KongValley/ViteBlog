@@ -182,16 +182,71 @@ function postsIndex(): Plugin {
 //   virtual:images-manifest → { "/images/foo.jpg": { width, height, variants: [{ w, src }] } }
 // 清单由 scripts/optimize-images.mjs 产出;文件不存在(还没跑脚本)就注入空对象,
 // src/data/images.ts 的 hasVariants 于是全返回 false,渲染器自然降级成普通 <img>。
+//
+// 压缩注入:原清单有千行重复路径(约 25 KB),首屏入口 JS 会直接带上它;
+// 这里在虚拟模块里拆成紧凑表并在加载时还原成同一结构,不改变磁盘清单也不改下游接口。
 function imagesManifest(): Plugin {
   const file = resolve(root, 'public', 'images', 'images.manifest.json');
   const virtualId = '\0images-manifest';
 
-  const read = (): string => {
+  type ManifestEntry = {
+    width: number;
+    height: number;
+    variants: { w: number; src: string }[];
+  };
+
+  const buildModule = (): string => {
+    let raw: Record<string, ManifestEntry>;
     try {
-      return readFileSync(file, 'utf8');
+      raw = JSON.parse(readFileSync(file, 'utf8')) as Record<
+        string,
+        ManifestEntry
+      >;
     } catch {
-      return '{}';
+      return 'export default {}';
     }
+
+    const compact: [string, number, number, number[]][] = [];
+    const custom: Record<string, ManifestEntry> = {};
+    let hasCustom = false;
+
+    for (const [key, entry] of Object.entries(raw)) {
+      const stem = key.startsWith('/images/')
+        ? key.slice('/images/'.length).replace(/\.(jpe?g|png)$/i, '')
+        : '';
+      const isStandard =
+        Boolean(stem) &&
+        Array.isArray(entry.variants) &&
+        entry.variants.every((v) => v.src === `/images/${stem}-${v.w}.webp`);
+      if (isStandard) {
+        compact.push([
+          key.slice('/images/'.length),
+          entry.width,
+          entry.height,
+          entry.variants.map((v) => v.w),
+        ]);
+      } else {
+        custom[key] = entry;
+        hasCustom = true;
+      }
+    }
+
+    return [
+      `const compact = ${JSON.stringify(compact)};`,
+      `const out = ${hasCustom ? JSON.stringify(custom) : '{}'};`,
+      'for (const [rel, width, height, widths] of compact) {',
+      "  const stem = rel.replace(/\\.(jpe?g|png)$/i, '');",
+      "  out['/images/' + rel] = {",
+      '    width,',
+      '    height,',
+      '    variants: widths.map((w) => ({',
+      '      w,',
+      "      src: '/images/' + stem + '-' + w + '.webp',",
+      '    })),',
+      '  };',
+      '}',
+      'export default out;',
+    ].join('\n');
   };
 
   return {
@@ -202,7 +257,7 @@ function imagesManifest(): Plugin {
     load(id) {
       if (id !== virtualId) return;
       this.addWatchFile(file); // 重新生成清单后热更新
-      return `export default ${read()}`;
+      return buildModule();
     },
     configureServer(server) {
       // manifest 不在 src 下,靠 addWatchFile 不足以让 dev server 刷新

@@ -26,17 +26,58 @@ export function prefetchPost(slug: string): void {
   void loadPostContent(slug);
 }
 
-/** 空闲时预热:文章页 chunk,外加调用方指定的几篇正文(首页最新的几篇) */
-export function warmOnIdle(slugs: string[] = []): void {
+/** 等 window load 完成再执行回调(已加载则直接触发),避免和首屏资源抢带宽 */
+export function runAfterLoad(
+  callback: () => void,
+  maxWaitMs = 4000,
+): () => void {
+  if (document.readyState === 'complete') {
+    callback();
+    return () => {};
+  }
+  let fired = false;
+  let fallbackTimer = 0;
+  const trigger = () => {
+    if (fired) return;
+    fired = true;
+    window.removeEventListener('load', trigger);
+    window.clearTimeout(fallbackTimer);
+    callback();
+  };
+  window.addEventListener('load', trigger, { once: true });
+  fallbackTimer = window.setTimeout(trigger, maxWaitMs);
+  return () => {
+    fired = true;
+    window.removeEventListener('load', trigger);
+    window.clearTimeout(fallbackTimer);
+  };
+}
+
+/** 空闲时预热:等首屏 load 完成后再预取文章页 chunk 及指定几篇正文,避免 HTTP/1.1 下抢占首屏连接 */
+export function warmOnIdle(slugs: string[] = []): () => void {
+  let handle = 0;
+  let usedIdle = false;
   const run = () => {
     prefetchPostView();
     for (const slug of slugs) prefetchPost(slug);
   };
-  if (typeof requestIdleCallback === 'function') {
-    requestIdleCallback(run, { timeout: 2000 });
-    return;
-  }
-  window.setTimeout(run, 1200);
+  const stopAfterLoad = runAfterLoad(() => {
+    if (typeof requestIdleCallback === 'function') {
+      usedIdle = true;
+      handle = requestIdleCallback(run, { timeout: 2000 });
+      return;
+    }
+    handle = window.setTimeout(run, 800);
+  });
+  return () => {
+    stopAfterLoad();
+    if (!handle) return;
+    if (usedIdle && typeof cancelIdleCallback === 'function') {
+      cancelIdleCallback(handle);
+    } else {
+      window.clearTimeout(handle);
+    }
+  };
 }
 
 /** 从站内 <a> 里认出文章 slug;不是文章链接就返回空串 */

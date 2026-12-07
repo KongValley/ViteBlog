@@ -1,10 +1,9 @@
 // 主题入口:红白机像素风
 // site.yml 的 theme: pixel 时,由 virtual:site-theme 引入本文件
-import '@fontsource/press-start-2p';
-import '@fontsource/fira-code/400.css';
-import '@fontsource/fira-code/700.css';
+// 仅保留首屏拉丁标题/标语所需的 latin 子集,避免西里尔/希腊等小字集被内联进阻塞 CSS
+import '@fontsource/press-start-2p/latin.css';
 import './style.css';
 
-// 正文的中西文像素字体(scripts/subset-fonts.mjs 裁出来的子集,声明在 fonts.css 里):
-// 体积比拉丁字体大一个量级,异步加载,不占首屏的主样式块
-void import('./fonts.css');
+// 正文的中西文像素字体(子集化 WOFF2)与代码字体(Fira Code)均在首屏后异步加载,
+// 避免阻塞首屏主样式与渲染
+void import('./fonts');

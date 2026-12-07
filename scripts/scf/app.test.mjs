@@ -87,6 +87,14 @@ test('SCF server 正确处理首页、无后缀文章、中文分类、动态域
     asset.headers.get('cache-control'),
     'public, max-age=31536000, immutable',
   );
+  const etag = asset.headers.get('etag');
+  assert.ok(etag, '静态资源应返回 ETag');
+
+  const notModified = await fetch(`${baseUrl}/assets/app-123.js`, {
+    headers: { 'If-None-Match': etag },
+  });
+  assert.equal(notModified.status, 304);
+  assert.equal(await notModified.text(), '');
 
   const spa = await fetch(`${baseUrl}/random`);
   assert.equal(spa.status, 200);

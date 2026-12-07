@@ -6,17 +6,17 @@ import BackToTop from './components/BackToTop';
 import EasterEggs from './components/EasterEggs';
 import KeyboardShortcuts from './components/KeyboardShortcuts';
 import { posts } from './data/posts';
-import { installLinkPrefetch, warmOnIdle } from './data/prefetch';
+import { installLinkPrefetch, runAfterLoad, warmOnIdle } from './data/prefetch';
 import { site } from './data/site';
-import About from './views/About';
 import Home from './views/Home';
-import Tags from './views/Tags';
 
-// 音乐挂件(APlayer)是个固定层,单独切一个 chunk:首屏 JS 不受它影响,
-// 挂件本身在首帧之后异步补上(固定层的东西,晚一点出现不占位、不闪)
+// 音乐挂件(APlayer)是个固定层,单独切一个 chunk 且等首屏 load 后再加载,
+// 避免在 HTTP/1.1 下与首屏样式、字体和封面图抢连接
 const MusicDock = lazy(() => import('./components/MusicDock'));
-// 文章页把 marked + highlight.js(约 100KB+)也一起带走:首页/标签页不再为它们买单
+// 非首页路由与文章页(含 marked + highlight.js)全部按需懒加载,减轻首屏入口体积
 const Post = lazy(() => import('./views/Post'));
+const About = lazy(() => import('./views/About'));
+const Tags = lazy(() => import('./views/Tags'));
 const Search = lazy(() => import('./views/Search'));
 const Categories = lazy(() => import('./views/Categories'));
 const Category = lazy(() => import('./views/Category'));
@@ -48,6 +48,9 @@ function ScrollToTop() {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [musicReady, setMusicReady] = useState(() =>
+    site.music ? document.readyState === 'complete' : false,
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -55,13 +58,21 @@ export default function App() {
   }, [theme]);
 
   // 跳转意图预取:悬停/聚焦文章链接时先取那一篇(正文 chunk + 文章页 chunk),
-  // 空闲时再预热文章页 chunk 与首页最新的三篇 —— 点进去时不再先看到
-  // 「正文加载中…」和一段挤在目录列里的错版
+  // 首屏 load 完成后在空闲时再预热文章页 chunk 与首页最新三篇,并挂载音乐挂件
   useEffect(() => {
     const stopPrefetch = installLinkPrefetch();
     const onHome = window.location.pathname === import.meta.env.BASE_URL;
-    warmOnIdle(onHome ? posts.slice(0, 3).map((post) => post.slug) : []);
-    return stopPrefetch;
+    const stopWarm = warmOnIdle(
+      onHome ? posts.slice(0, 3).map((post) => post.slug) : [],
+    );
+    const stopMusic = site.music
+      ? runAfterLoad(() => setMusicReady(true))
+      : () => {};
+    return () => {
+      stopPrefetch();
+      stopWarm();
+      stopMusic();
+    };
   }, []);
 
   return (
@@ -159,9 +170,11 @@ export default function App() {
       <KeyboardShortcuts />
       <EasterEggs />
       <Analytics />
-      <Suspense fallback={null}>
-        <MusicDock />
-      </Suspense>
+      {musicReady && (
+        <Suspense fallback={null}>
+          <MusicDock />
+        </Suspense>
+      )}
     </>
   );
 }

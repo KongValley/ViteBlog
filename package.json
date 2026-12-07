@@ -11,6 +11,7 @@
     "postbuild": "node scripts/build-og.mjs && node scripts/build-static.mjs && node scripts/prune-assets.mjs",
     "build:scf": "node scripts/build-scf.mjs",
     "deploy:scf": "node scripts/deploy-scf.mjs",
+    "build:pages": "node scripts/build-pages.mjs",
     "preview": "vite preview",
     "new": "node scripts/new-post.mjs",
     "images": "node scripts/optimize-images.mjs",
