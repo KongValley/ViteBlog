@@ -19,8 +19,12 @@ import { fileURLToPath } from 'node:url';
 import satori from 'satori';
 import sharp from 'sharp';
 import { parseFrontmatter } from '../src/data/frontmatter.ts';
-import { ICON_SIZE, sprites24 } from '../src/data/pixelSprites.ts';
-import { getPostIcon, stickerFileOf } from '../src/data/postIcons.ts';
+import {
+  ICON_SIZE,
+  spritePaletteFixed,
+  sprites24,
+} from '../src/data/pixelSprites.ts';
+import { getPostIcon } from '../src/data/postIcons.ts';
 import {
   BG,
   block,
@@ -41,25 +45,7 @@ import {
 } from './lib/cards.mjs';
 
 const OUT_DIR = join(ROOT, 'public', 'covers');
-const STICKER_DIR = join(ROOT, 'public', 'icons', 'stickers');
 const FORCE = process.argv.includes('--force');
-
-// 暗色主题下这些精灵才看得清:取 src/themes/pixel/style.css 里暗色模式那套值。
-// 组件那边用的是 CSS 变量(跟随主题),构建期没有主题上下文,只能按固定的来。
-const SPRITE_COLORS = {
-  y: '#ffd75e',
-  r: '#ff5c5c',
-  b: '#6fb7ff',
-  c: '#3cbcfc',
-  g: '#3ce06a',
-  k: '#8996b2',
-  x: '#1a1c2c',
-  n: '#f8b878',
-  m: '#aa8cff',
-  d: '#b8b8b8',
-  w: '#fffbe8',
-  o: '#f87858',
-};
 
 /** 像素图案的方块边长:24 × 11 = 264 —— 首页卡片会把封面裁成中间一条(约 282px 高),
  *  尺寸压到这个窄带以内,卡片里看到的图案才是完整的 */
@@ -68,7 +54,7 @@ const CELL = 11;
 const PLATE = 300;
 const PLATE_X = WIDTH - 76 - PLATE;
 const PLATE_Y = Math.round((HEIGHT - PLATE) / 2);
-/** 图案在画框里居中:手绘精灵按 24 格铺,贴纸按 312px 缩放 */
+/** 图案在画框里居中:精灵按 24 格铺,每格 CELL 像素 */
 const ART = ICON_SIZE * CELL;
 const ART_X = PLATE_X + Math.round((PLATE - ART) / 2);
 const ART_Y = PLATE_Y + Math.round((PLATE - ART) / 2);
@@ -113,7 +99,7 @@ function sprite(rows) {
   const squares = [];
   rows.forEach((row, y) => {
     for (const match of row.matchAll(/([a-z])\1*/g)) {
-      const color = SPRITE_COLORS[match[1]];
+      const color = spritePaletteFixed[match[1]];
       // 调色板和字符画是两份数据,少一个字母就会缺像素 —— 与其画歪不如直接报错
       if (!color) throw new Error(`精灵调色板缺少字母 ${match[1]}`);
       squares.push(
@@ -128,31 +114,6 @@ function sprite(rows) {
     }
   });
   return squares;
-}
-
-/** 贴纸图案:矢量放大到 ART 见方(先按密度栅格化,再最近邻缩,保持硬边) */
-async function sticker(name) {
-  const svg = await readFile(join(STICKER_DIR, `${name}.svg`), 'utf8');
-  const png = await sharp(Buffer.from(svg), { density: 720 })
-    .resize(ART, ART, { fit: 'contain', kernel: 'nearest' })
-    .png()
-    .toBuffer();
-  // satori 的 <img> 要 props.src(不是 style 里的 src),所以这里不借 h() 的手
-  return {
-    type: 'img',
-    props: {
-      src: `data:image/png;base64,${png.toString('base64')}`,
-      width: ART,
-      height: ART,
-      style: {
-        position: 'absolute',
-        left: `${ART_X}px`,
-        top: `${ART_Y}px`,
-        width: `${ART}px`,
-        height: `${ART}px`,
-      },
-    },
-  };
 }
 
 /** 画框:深色底板 + 四个角的红方块,像素游戏里的道具框 */
@@ -227,10 +188,7 @@ function category(categories) {
 /** 一张封面:底纹 + 画框 + 该文的像素图案 + 角落装饰 */
 async function cover({ slug, categories }) {
   const name = getPostIcon(slug);
-  const file = stickerFileOf(name);
-  const art = file
-    ? await sticker(file)
-    : sprite(sprites24[name] ?? sprites24.star);
+  const art = sprite(sprites24[name] ?? sprites24.star);
   return h(
     'div',
     {
@@ -269,7 +227,6 @@ const TRACKED = [
   './lib/cards.mjs',
   '../src/data/pixelSprites.ts',
   '../src/data/postIcons.ts',
-  '../src/data/stickerIcons.ts',
 ].map((path) =>
   path.startsWith('file:')
     ? fileURLToPath(path)

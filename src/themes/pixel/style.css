@@ -400,8 +400,9 @@ button.tag:hover,
 
 .post-card-icon {
   display: inline-grid;
-  width: 1.15em;
-  height: 1.15em;
+  /* 精灵是 24×24 原生网格:固定 24px,普通屏上 1 格正好 1 像素,不会有的格粗有的格细 */
+  width: 24px;
+  height: 24px;
   margin-right: 0.45em;
   vertical-align: -0.2em;
 }
@@ -410,10 +411,6 @@ button.tag:hover,
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
-}
-
-[data-theme="dark"] .post-card-icon .sticker-needs-contrast {
-  background: #fdf6e3;
 }
 
 .post-card-excerpt {

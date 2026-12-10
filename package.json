@@ -26,6 +26,7 @@
     "check": "node scripts/check-content.mjs",
     "search": "node scripts/build-search-index.mjs",
     "icons": "node scripts/build-icons.mjs",
+    "icons:preview": "node scripts/preview-icons.mjs",
     "import:images": "node scripts/import-images.mjs",
     "check:themes": "node scripts/check-themes.mjs",
     "check:dist": "node scripts/check-dist.mjs",

@@ -15,7 +15,6 @@ import { countWords, parseFrontmatter } from '../../src/data/frontmatter.ts';
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const POSTS_DIR = join(ROOT, 'src', 'posts');
 export const FONT_DIR = join(ROOT, 'node_modules', '@fontsource');
-export const STICKER_DIR = join(ROOT, 'public', 'icons', 'stickers');
 export const SITE_FILE = join(ROOT, 'site.yml');
 
 export const WIDTH = 1200;
@@ -156,15 +155,4 @@ export function seededRandom(text) {
     value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** 按 slug 稳定地挑一张贴纸(105 张像素贴纸,同名的两次跑结果一致) */
-export async function pickSticker(slug) {
-  const names = (await readdir(STICKER_DIR))
-    .filter((name) => name.endsWith('.svg'))
-    .sort();
-  if (names.length === 0) return null;
-  const random = seededRandom(slug);
-  const name = names[Math.floor(random() * names.length)];
-  return { name, svg: await readFile(join(STICKER_DIR, name), 'utf8') };
 }
