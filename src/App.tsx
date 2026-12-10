@@ -109,6 +109,15 @@ export default function App() {
               <NavLink to="/tools" className="nav-link">
                 工具
               </NavLink>
+              <a
+                href="https://dsh.bitecss.cn/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-link"
+                title="KongValley · Flutter 作品集 | 十款纯本地跨平台应用"
+              >
+                作品
+              </a>
               <NavLink to="/about" className="nav-link">
                 关于
               </NavLink>

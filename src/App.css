@@ -28,6 +28,12 @@
   display: none;
 }
 
+/* 导航项变多后防止窄屏下按钮文字折行或被挤压，保持单行横向滚动 */
+:where(.nav-link, .theme-toggle) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* 页脚订阅入口(RSS / Atom / Sitemap)。
    只定版面:字号间距在这,配色交给各主题自己的 .footer a 规则。 */
 /* 不用 flex:行内排版才会跟着主题给页脚的 text-align 走(像素主题是居中,别的主题可能左对齐) */
