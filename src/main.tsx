@@ -5,6 +5,9 @@ import { BrowserRouter } from 'react-router-dom';
 // pixel / swiss / editorial 三选一,只会打包被选中的那一套
 import 'virtual:site-theme';
 import App from './App';
+import { installChunkErrorRecovery } from './data/lazyRoute';
+
+installChunkErrorRecovery();
 
 // biome-ignore lint/style/noNonNullAssertion: index.html 里保证了 #app 存在
 const container = document.getElementById('app')!;

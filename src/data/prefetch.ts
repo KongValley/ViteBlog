@@ -15,7 +15,10 @@ const warmed = new Set<string>();
 /** 文章页路由 chunk(marked、highlight.js 与 Post.css 都在里面) */
 export function prefetchPostView(): void {
   if (postView) return;
-  postView = import('../views/Post');
+  postView = import('../views/Post').catch(() => {
+    // 发版后旧分片可能 404:清掉缓存的失败 Promise,且不往控制台抛未捕获异常
+    postView = undefined;
+  });
 }
 
 /** 某一篇:文章页 chunk + 该文正文 chunk */
@@ -23,7 +26,9 @@ export function prefetchPost(slug: string): void {
   if (!slug || warmed.has(slug)) return;
   warmed.add(slug);
   prefetchPostView();
-  void loadPostContent(slug);
+  void loadPostContent(slug).catch(() => {
+    warmed.delete(slug);
+  });
 }
 
 /** 等 window load 完成再执行回调(已加载则直接触发),避免和首屏资源抢带宽 */

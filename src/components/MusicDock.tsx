@@ -201,12 +201,17 @@ export default function MusicDock() {
       }
     })();
 
-    // 卸载时销毁播放器:APlayer 不会自己清理 DOM 和时间轴
+    // 卸载时销毁播放器:APlayer 不会自己清理 DOM 和时间轴,
+    // 但在节点已移除或异常卸载时其内部 destroy() 可能访问 undefined.classList,需兜底捕获
     return () => {
       disposed = true;
       abort.abort();
       unbindVolume?.();
-      player?.destroy();
+      try {
+        player?.destroy();
+      } catch {
+        // 忽略 APlayer 清理阶段因 DOM 已卸载引发的内部异常
+      }
     };
   }, []);
 

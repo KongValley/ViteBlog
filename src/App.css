@@ -10,6 +10,25 @@
   color: var(--muted, #7a6f58);
 }
 
+:where(.route-error) {
+  margin: 10vh auto;
+  max-width: 420px;
+  text-align: center;
+  font-family: var(--font-body, ui-monospace, monospace);
+  font-size: 14px;
+  color: var(--ink, #222);
+}
+
+:where(.route-error-btn) {
+  margin-top: 12px;
+  padding: 6px 16px;
+  border: 2px solid var(--border, currentColor);
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 /* 导航项变多(搜索/分类/归档)后,窄屏改成「单行 + 横向滑动」而不是换行。
    换行曾经会撑破头部:各主题的 .header-inner 都是写死高度(pixel 56px、terminal 46px…),
    换行后导航高 78px,居中时上下各溢出 11px,第二行直接压在 logo 上(手机上实测)。

@@ -1,10 +1,17 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import {
+  Component,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useState,
+} from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
 import Analytics from './components/Analytics';
 import BackToTop from './components/BackToTop';
 import EasterEggs from './components/EasterEggs';
 import KeyboardShortcuts from './components/KeyboardShortcuts';
+import { lazyRoute } from './data/lazyRoute';
 import { posts } from './data/posts';
 import { installLinkPrefetch, runAfterLoad, warmOnIdle } from './data/prefetch';
 import { site } from './data/site';
@@ -12,19 +19,57 @@ import Home from './views/Home';
 
 // 音乐挂件(APlayer)是个固定层,单独切一个 chunk 且等首屏 load 后再加载,
 // 避免在 HTTP/1.1 下与首屏样式、字体和封面图抢连接
-const MusicDock = lazy(() => import('./components/MusicDock'));
+const MusicDock = lazyRoute(() => import('./components/MusicDock'));
 // 非首页路由与文章页(含 marked + highlight.js)全部按需懒加载,减轻首屏入口体积
-const Post = lazy(() => import('./views/Post'));
-const About = lazy(() => import('./views/About'));
-const Tags = lazy(() => import('./views/Tags'));
-const Search = lazy(() => import('./views/Search'));
-const Categories = lazy(() => import('./views/Categories'));
-const Category = lazy(() => import('./views/Category'));
-const Archive = lazy(() => import('./views/Archive'));
-const Random = lazy(() => import('./views/Random'));
-const Tools = lazy(() => import('./views/Tools'));
-const NotFound = lazy(() => import('./views/NotFound'));
-const Links = lazy(() => import('./views/Links'));
+const Post = lazyRoute(() => import('./views/Post'));
+const About = lazyRoute(() => import('./views/About'));
+const Tags = lazyRoute(() => import('./views/Tags'));
+const Search = lazyRoute(() => import('./views/Search'));
+const Categories = lazyRoute(() => import('./views/Categories'));
+const Category = lazyRoute(() => import('./views/Category'));
+const Archive = lazyRoute(() => import('./views/Archive'));
+const Random = lazyRoute(() => import('./views/Random'));
+const Tools = lazyRoute(() => import('./views/Tools'));
+const NotFound = lazyRoute(() => import('./views/NotFound'));
+const Links = lazyRoute(() => import('./views/Links'));
+
+interface RouteBoundaryProps {
+  children: ReactNode;
+}
+
+interface RouteBoundaryState {
+  failed: boolean;
+}
+
+// 兜底路由级异常(如断网或发版后分片 404 且已刷新过一次),不让单个路由异常把整个站点卸载成白屏
+class RouteErrorBoundary extends Component<
+  RouteBoundaryProps,
+  RouteBoundaryState
+> {
+  state: RouteBoundaryState = { failed: false };
+
+  static getDerivedStateFromError(): RouteBoundaryState {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="route-error" role="alert">
+          <p>页面资源加载失败，可能是网络波动或站点刚完成更新。</p>
+          <button
+            type="button"
+            className="route-error-btn"
+            onClick={() => window.location.reload()}
+          >
+            刷新页面
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type Theme = 'light' | 'dark';
 
@@ -47,6 +92,7 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [musicReady, setMusicReady] = useState(() =>
     site.music ? document.readyState === 'complete' : false,
@@ -135,22 +181,24 @@ export default function App() {
 
         <main className="main" id="main">
           <div className="container">
-            <Suspense fallback={<p className="route-loading">LOADING…</p>}>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/post/*" element={<Post />} />
-                <Route path="/tags" element={<Tags />} />
-                <Route path="/categories" element={<Categories />} />
-                <Route path="/categories/:name" element={<Category />} />
-                <Route path="/archive" element={<Archive />} />
-                <Route path="/search" element={<Search />} />
-                <Route path="/tools" element={<Tools />} />
-                <Route path="/random" element={<Random />} />
-                <Route path="/about" element={<About />} />
-                <Route path="/links" element={<Links />} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </Suspense>
+            <RouteErrorBoundary key={pathname}>
+              <Suspense fallback={<p className="route-loading">LOADING…</p>}>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/post/*" element={<Post />} />
+                  <Route path="/tags" element={<Tags />} />
+                  <Route path="/categories" element={<Categories />} />
+                  <Route path="/categories/:name" element={<Category />} />
+                  <Route path="/archive" element={<Archive />} />
+                  <Route path="/search" element={<Search />} />
+                  <Route path="/tools" element={<Tools />} />
+                  <Route path="/random" element={<Random />} />
+                  <Route path="/about" element={<About />} />
+                  <Route path="/links" element={<Links />} />
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+              </Suspense>
+            </RouteErrorBoundary>
           </div>
         </main>
 
