@@ -305,7 +305,7 @@ export default function Search() {
     }
     if (event.key === 'Enter') {
       // 没手动高亮时,回车直接进第一条 —— 和搜索结果页的直觉一致
-      const target = results[active >= 0 ? active : 0];
+      const target = results[Math.max(active, 0)];
       if (target) navigate(`/post/${target.post.slug}`);
     }
   };
