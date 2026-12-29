@@ -38,14 +38,16 @@ export interface FriendLink {
 
 // 音乐挂件(site.yml 的 music 段;不填就不显示播放器)
 export interface MusicConfig {
-  /** 平台:tencent(QQ音乐)/ netease(网易云)/ kugou / kuwo / baidu … */
+  /** 平台:netease(网易云,推荐)/ tencent(QQ音乐)/ kugou / kuwo / baidu … */
   server: string;
   /** 取歌方式:song(单曲)/ playlist(歌单) */
   type: string;
-  /** song 填歌曲 ID,playlist 填歌单 ID(QQ 音乐页面 URL 里那串) */
+  /** song 填歌曲 ID,playlist 填歌单 ID(对应平台页面 URL 里那串) */
   id: string;
-  /** Meting API 模板,必须带 :server / :type / :id 三个占位符 */
-  api: string;
+  /** 可选:构建脚本拉歌单列表用的 Meting 接口模板(带 :server / :type / :id 占位符) */
+  api?: string;
+  /** 可选:置顶单曲 ID 列表,构建静态歌单时排在最前面 */
+  pinned?: string[];
 }
 
 // 访问统计(site.yml 的 analytics 段;三样都空着就不加载任何统计脚本)
@@ -129,13 +131,8 @@ function normalizeFriends(raw: unknown): FriendLink[] {
     .filter((item) => item.name !== '' && item.url !== '');
 }
 
-// 公共 Meting 实例:接口来自 MetingJS 同款(https://github.com/metowolf/Meting-API)
-// 自建后把 site.yml 的 music.api 换掉即可
-const DEFAULT_METING_API =
-  'https://api.injahow.cn/meting/?server=:server&type=:type&id=:id';
-
-// yml 里的音乐配置:歌曲 id 没填就当没配(整张卡片不渲染);
-// api 模板缺占位符时打回默认实例,免得写错了整页没声音还看不出原因
+// yml 里的音乐配置:id 没填就当没配(整个挂件不渲染)。
+// 真正的播放地址由 scripts/build-music.mjs 在构建期解析进静态 JSON,运行时不请求 Meting。
 function normalizeMusic(raw: unknown): MusicConfig | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const item = raw as Record<string, unknown>;
@@ -152,23 +149,24 @@ function normalizeMusic(raw: unknown): MusicConfig | undefined {
   const server =
     typeof item.server === 'string' && item.server.trim() !== ''
       ? item.server.trim()
-      : 'tencent';
-  // 目前只支持单曲和歌单两种取法,写别的按单曲处理(接口也只认这两类)
+      : 'netease';
   const type =
     typeof item.type === 'string' && item.type.trim() === 'playlist'
       ? 'playlist'
       : 'song';
   const api = typeof item.api === 'string' ? item.api.trim() : '';
-  if (!api) return { server, type, id, api: DEFAULT_METING_API };
-
-  const placeholders = [':server', ':type', ':id'];
-  if (placeholders.some((placeholder) => !api.includes(placeholder))) {
-    console.warn(
-      `[site.yml] music.api 缺少 ${placeholders.join(' / ')} 占位符,已回退到默认 Meting 接口`,
-    );
-    return { server, type, id, api: DEFAULT_METING_API };
-  }
-  return { server, type, id, api };
+  const pinned = Array.isArray(item.pinned)
+    ? item.pinned
+        .map((v) => (typeof v === 'number' ? String(v) : String(v).trim()))
+        .filter(Boolean)
+    : [];
+  return {
+    server,
+    type,
+    id,
+    ...(api ? { api } : {}),
+    ...(pinned.length ? { pinned } : {}),
+  };
 }
 
 // yml 里的统计配置:三个字段都当字符串收,空着就是没配

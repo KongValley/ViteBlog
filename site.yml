@@ -66,22 +66,34 @@ friends: []
 
 # ============================================================
 #  全站音乐挂件(贴边播放器:固定在左下角,可收成封面方块)
-#  QQ 音乐 / 网易云等,走 Meting 接口;填了 id 才显示,整段删掉则不出现挂件
+#  构建期由 scripts/build-music.mjs 把歌单解析成静态 public/music/playlist.json,
+#  访客浏览器只读本地静态 JSON。填了 id 才显示,整段删掉则不出现挂件
 # ============================================================
 
 music:
-  # 平台:tencent(QQ音乐)/ netease(网易云)/ kugou / kuwo / baidu
-  server: tencent
+  # 平台:netease(网易云,推荐)/ tencent(QQ音乐)/ kugou / kuwo / baidu
+  server: netease
   # 类型:song(单曲)/ playlist(歌单)
-  #   song     → id 填歌曲 id:QQ 音乐歌曲页 https://y.qq.com/n/ryqq_v2/songDetail/003qYzA508Z2yF
-  #              里 songDetail/ 后面那串
-  #   playlist → id 填歌单 id:QQ 音乐歌单页 https://y.qq.com/n/ryqq/playlist/3011946123
-  #              里 playlist/ 后面那串(播放器会出现一个列表按钮,点开是歌单)
-  #              注意:QQ 音乐大部分歌要会员/版权限制,代理拿不到播放地址;网易云的歌单基本都能播
+  #   song     → id 填歌曲 id(网易云歌曲页链接 ?id= 后面那串,或单曲 id)
+  #   playlist → id 填歌单 id(网易云歌单页链接 ?id= 后面那串,如 playlist?id=13127182451)
+  #              注意:QQ 音乐音源在公共接口上已失效且多数歌有版权限制,建议用网易云歌单
   type: playlist
-  id: 9781557735
-  # Meting 接口地址,:server / :type / :id 三个占位符必须保留,会被自动替换
-  # 公共实例偶尔会挂;想稳一点可以按 https://github.com/metowolf/Meting-API 自建后改这里
+  # 网易云「游戏《鸣潮》配乐/原声音乐OST合集」(68 首)
+  id: 13127182451
+  # 置顶单曲(网易云歌曲 id,按这里写的顺序排在最前面,与歌单重复的会自动去重)
+  pinned:
+    - 3333190680  # 于无羁之昼点亮真彩（Throttle Up!）
+    - 2729422384  # 酣梦于彼岸深红
+    - 3375693251  # 自无垠处归航之星
+    - 2664041166  # 悠忽舞于梦中
+    - 2722447989  # 致以无名的抗争者
+    - 3346495279  # 那颗星梦见的春日
+    - 3346496228  # 小小奇迹
+    - 2693626963  # 愿戴荣光坠入天渊
+    - 3405074868  # 且听风吟
+    - 3346496288  # 远航星的告别
+  # 可选:构建脚本拉歌单列表用的 Meting 接口模板(:server / :type / :id 会被替换)
+  # 只影响构建期解析列表;访客播放用的是构建期写好的永久外链,不依赖这个接口在线
   api: https://api.injahow.cn/meting/?server=:server&type=:type&id=:id
 
 # ============================================================

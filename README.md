@@ -130,23 +130,25 @@ analytics:
 
 ### 音乐挂件(贴边播放器)
 
-`site.yml` 的 `music` 段可以给站点加一个音乐挂件:Meting 接口取播放地址 + [APlayer](https://github.com/DIYgod/APlayer) 播放(npm 依赖已装好),固定在**左下角**,可以收成一张封面方块贴在屏幕边缘(状态记在 localStorage,收起后下次进站还是收起的)。
+`site.yml` 的 `music` 段可以给站点加一个音乐挂件:构建期由 `scripts/build-music.mjs` 把歌单解析成静态 `public/music/playlist.json`,运行时交给 [APlayer](https://github.com/DIYgod/APlayer) 播放(npm 依赖已装好),固定在**左下角**,可以收成一张封面方块贴在屏幕边缘(状态记在 localStorage,收起后下次进站还是收起的)。
 
 ```yaml
 music:
-  server: tencent                 # tencent(QQ音乐)/ netease(网易云)/ kugou / kuwo / baidu
-  type: song                      # song(单曲)/ playlist(歌单)
-  id: 003qYzA508Z2yF              # 单曲填歌曲 id;歌单填歌单 id(纯数字直接写,不用加引号)
-  api: https://api.injahow.cn/meting/?server=:server&type=:type&id=:id
+  server: netease                 # netease(网易云,推荐)/ tencent(QQ音乐)/ kugou / kuwo / baidu
+  type: playlist                  # song(单曲)/ playlist(歌单)
+  id: 13127182451                 # 单曲填歌曲 id;歌单填歌单 id(纯数字直接写,不用加引号)
+  pinned: [3333190680, 2729422384] # 可选:置顶单曲歌曲 id,按顺序排在歌单最前面,自动去重
+  api: https://api.injahow.cn/meting/?server=:server&type=:type&id=:id  # 可选,仅构建脚本拉列表用
 ```
 
-- 三个占位符 `:server` / `:type` / `:id` 必须保留,组件会按需替换;写错会回退到默认公共实例并在控制台提示。
+- **构建期解析、静态 JSON 播放**:`predev` / `prebuild` 会自动跑 `node scripts/build-music.mjs` 生成 `public/music/playlist.json`;`MusicDock` 只 fetch 这份本地 JSON,访客浏览器完全不请求第三方歌单接口。产物已入库且包含永久外链,CI 构建不会因为外网接口超时失败。
+- **为什么存永久外链**:网易云 CDN 签名直链约 20 分钟过期,所以网易云曲目统一写永久外链 `https://music.163.com/song/media/outer/url?id=...mp3`——URL 本身永不过期,每次播放时由网易云实时跳转到当前有效的音频地址。构建脚本会逐首验证外链确实能跳到真实音频并过滤掉无版权曲目,同时把曲名、歌手和 https 封面一起写进静态 JSON。
+- **换歌单 / 刷新歌曲**:改 `site.yml` 的 `server` / `type` / `id` 后 `npm run build` 会自动重新解析;配置没变但想同步歌单增删,运行 `npm run music -- --force` 强制刷新。
 - **歌单**:`type: playlist` 后,播放器右下角多一个列表按钮,点开是整张歌单(默认收起,列表出现在控制条上方,不会把控制条顶走)。
-- **能不能播取决于平台**:实测网易云的歌单基本都能播;QQ 音乐对大部分歌曲有会员/版权限制,代理拿不到播放地址(播放器会提示 audio error 并自动跳下一首),自选的单曲一般没问题。
-- 公共实例偶尔不可用,此时挂件里显示一行失败提示(不影响页面其它部分)。想稳一点可以按 [Meting-API](https://github.com/metowolf/Meting-API) 自建后改 `api`。
+- **能不能播取决于平台**:推荐网易云(永久外链与歌词都可构建期解析);非网易云 `server` 会回退存 Meting 返回的地址,稳定性取决于对应平台与 Meting 服务。QQ 音乐音源目前在公共接口上已失效。
 - 整段删除(或留空 `id`)则不渲染挂件。
 - 挂件挂在 `App` 上而不是某个页面:固定层的东西跟路由走的话,切页面音乐就断了。
-- 播放器只能手动点播放(浏览器不允许自动播放),且音频地址由第三方接口提供,能否播放取决于对方服务。
+- 播放器只能手动点播放(浏览器不允许自动播放)。
 
 ## 站点功能
 

@@ -2,15 +2,19 @@ import APlayer from 'aplayer';
 import { useEffect, useRef, useState } from 'react';
 import 'aplayer/dist/APlayer.min.css';
 import './MusicDock.css';
-import { type MusicConfig, site } from '../data/site';
+import { site } from '../data/site';
 
-// Meting 接口(type=song)返回的就是 APlayer 的曲目结构
-interface MetingSong {
-  name?: string;
-  artist?: string;
-  url?: string;
-  pic?: string;
-  lrc?: string;
+// scripts/build-music.mjs 产出的 public/music/playlist.json 结构
+// (url 是构建期验证过的永久外链,每次播放时由网易云实时跳转到有效 CDN)
+interface StaticPlaylistTrack {
+  name?: unknown;
+  artist?: unknown;
+  url?: unknown;
+  pic?: unknown;
+}
+
+interface StaticPlaylistFile {
+  tracks?: StaticPlaylistTrack[];
 }
 
 type Status =
@@ -39,14 +43,8 @@ function readStoredMini(): boolean {
   }
 }
 
-// 把 api 模板里的 :server / :type / :id 换成配置值
-// (type=song 返回一首,type=playlist 返回整张歌单)
-function metingUrl(music: MusicConfig): string {
-  return music.api
-    .replaceAll(':server', music.server)
-    .replaceAll(':type', music.type)
-    .replaceAll(':id', music.id);
-}
+// 静态歌单位于 public/music/playlist.json;带 BASE_URL 兼容 GitHub Pages 子路径
+const PLAYLIST_URL = `${import.meta.env.BASE_URL}music/playlist.json`;
 
 /**
  * 自己接管音量交互。
@@ -130,9 +128,9 @@ function bindVolume(container: HTMLElement, player: APlayer): () => void {
 /**
  * 贴边音乐挂件:固定在左下角,可以收成一张封面方块贴在屏幕边缘。
  *
- * 数据来自 Meting API(和 MetingJS 用的是同一套接口,只是不走它的自定义元素):
- * 一次请求拿回播放地址、封面、歌词,交给 APlayer(npm 包)播放。
- * 配置见 site.yml 的 music 段;没配 music 时整个挂件不渲染。
+ * 数据来自构建期生成的静态歌单 public/music/playlist.json(scripts/build-music.mjs):
+ * 播放地址是网易云永久外链(每次播放时实时跳转到当前有效的 CDN),封面也已写好。
+ * 歌单配置见 site.yml 的 music 段;没配 music 时整个挂件不渲染。
  *
  * 挂在 App 上而不是「关于本站」页:固定层的东西跟路由走,切页面音乐就断了。
  */
@@ -156,24 +154,30 @@ export default function MusicDock() {
 
     void (async () => {
       try {
-        const response = await fetch(metingUrl(music), {
+        const response = await fetch(PLAYLIST_URL, {
           signal: abort.signal,
         });
         if (!response.ok) {
-          throw new Error(`接口返回 HTTP ${response.status}`);
+          throw new Error(`静态歌单返回 HTTP ${response.status}`);
         }
-        const list = (await response.json()) as MetingSong[];
-        const audio = (Array.isArray(list) ? list : [])
-          .filter((song) => typeof song?.url === 'string' && song.url !== '')
+        const data = (await response.json()) as StaticPlaylistFile;
+        const tracks = Array.isArray(data?.tracks) ? data.tracks : [];
+        const audio = tracks
+          .filter(
+            (song): song is StaticPlaylistTrack & { url: string } =>
+              typeof song?.url === 'string' && song.url !== '',
+          )
           .map((song) => ({
-            name: song.name?.trim() || '未知曲目',
-            artist: song.artist?.trim() || '',
-            url: song.url ?? '',
-            cover: song.pic ?? '',
-            lrc: song.lrc ?? '',
+            name:
+              typeof song.name === 'string' && song.name.trim() !== ''
+                ? song.name
+                : '未知曲目',
+            artist: typeof song.artist === 'string' ? song.artist : '',
+            url: song.url,
+            cover: typeof song.pic === 'string' ? song.pic : '',
           }));
         if (audio.length === 0) {
-          throw new Error('接口没有返回可播放的曲目');
+          throw new Error('静态歌单为空,请运行 npm run music -- --force 生成');
         }
         if (disposed) return;
 
@@ -257,8 +261,8 @@ export default function MusicDock() {
       )}
       {status.kind === 'error' && (
         <p className="music-dock-hint">
-          音乐加载失败:{status.message}。多半是 site.yml 里 music.api 指向的
-          Meting 服务暂时不可用。
+          音乐加载失败:{status.message}。请运行 npm run music -- --force
+          重新生成静态歌单后重新构建。
         </p>
       )}
     </section>
